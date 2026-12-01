@@ -7,7 +7,9 @@ import { DEMO } from '../camera/demo';
 import { CHECK_FPS, EVENT_MERGE_WINDOW_S } from '../camera/constants';
 import { mergeRepeats, type Occurrence } from '../camera/merge';
 import { buildEvents } from '../camera/rules';
-import type { Box, Camera, DetectedEvent, EventType, Gear, GearCheck, ObjectTracks, Point, Processing, Review, ReviewRecord, SiteRisk, SopCheck, Tracks, Video, Zone, ZoneKind } from '../camera/types';
+import type { Box, Camera, DetectedEvent, EventType, Gear, GearCheck, ObjectTracks, Point, Processing, Review, ReviewRecord, SiteRisk, Tracks, Video, Zone, ZoneKind } from '../camera/types';
+import type { PackVideo } from '../camera/packs';
+import { PACK_RESULT_KEYS, packResults } from './pack-results';
 
 export const DATA_DIR = process.env.CAMERA_DATA_DIR ?? path.join(process.cwd(), 'data');
 export const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
@@ -27,7 +29,7 @@ CREATE TABLE IF NOT EXISTS videos (
   id TEXT PRIMARY KEY, camera_id TEXT NOT NULL REFERENCES cameras(id), file_name TEXT NOT NULL,
   src TEXT NOT NULL DEFAULT '', poster TEXT, sprite TEXT, recorded_at TEXT NOT NULL,
   duration_s REAL NOT NULL DEFAULT 0, fps REAL NOT NULL DEFAULT 25, status TEXT NOT NULL,
-  progress INTEGER NOT NULL DEFAULT 0, error TEXT, tracks TEXT, credit TEXT, created_at TEXT NOT NULL, gear TEXT, sop TEXT, objects TEXT
+  progress INTEGER NOT NULL DEFAULT 0, error TEXT, tracks TEXT, credit TEXT, created_at TEXT NOT NULL, gear TEXT, objects TEXT
 );
 CREATE TABLE IF NOT EXISTS reviews (
   event_id TEXT PRIMARY KEY, review TEXT NOT NULL, updated_at TEXT NOT NULL, reason TEXT, reclass TEXT, merged_into TEXT
@@ -75,6 +77,7 @@ function open(): { conn: DatabaseSync; readOnly: boolean } {
   const { n } = conn.prepare('SELECT COUNT(*) AS n FROM cameras').get() as { n: number };
   if (n === 0) seed(conn);
   else upgrade(conn);
+  addPackColumns(conn);
   // Events are derived data: rebuilding them on start keeps them in step after any rules-code change.
   refreshEvents(conn, {});
   holder.cameraStoreV10 = { conn, readOnly };
@@ -91,7 +94,6 @@ function upgrade(conn: DatabaseSync): void {
       for (const v of DEMO.videos) conn.prepare('UPDATE videos SET gear = ? WHERE id = ?').run(JSON.stringify(v.gear), v.id);
     }
     if (!has('cameras', 'stream_url')) conn.exec("ALTER TABLE cameras ADD COLUMN stream_url TEXT NOT NULL DEFAULT ''");
-    if (!has('videos', 'sop')) conn.exec('ALTER TABLE videos ADD COLUMN sop TEXT');
     if (!has('cameras', 'check_fps')) conn.exec(`ALTER TABLE cameras ADD COLUMN check_fps INTEGER NOT NULL DEFAULT ${CHECK_FPS.default}`);
     if (!has('videos', 'objects')) conn.exec('ALTER TABLE videos ADD COLUMN objects TEXT');
     if (!has('events', 'box')) conn.exec('ALTER TABLE events ADD COLUMN box TEXT');
@@ -101,6 +103,12 @@ function upgrade(conn: DatabaseSync): void {
     if (!has('cameras', 'site_risk')) conn.exec("ALTER TABLE cameras ADD COLUMN site_risk TEXT NOT NULL DEFAULT 'normal'");
     for (const col of ['reason', 'reclass', 'merged_into']) if (!has('reviews', col)) conn.exec(`ALTER TABLE reviews ADD COLUMN ${col} TEXT`);
   });
+}
+
+/** Each pack result field is a JSON column on videos (see pack-results.ts); added when its pack is first used. */
+function addPackColumns(conn: DatabaseSync): void {
+  const cols = new Set((conn.prepare('PRAGMA table_info(videos)').all() as Row[]).map((c) => String(c.name)));
+  for (const key of PACK_RESULT_KEYS) if (!cols.has(key)) conn.exec(`ALTER TABLE videos ADD COLUMN ${key} TEXT`);
 }
 
 const db = (): DatabaseSync => open().conn;
@@ -143,8 +151,9 @@ const toVideo = (r: Row): Video => ({
   durationS: Number(r.duration_s), fps: Number(r.fps), status: String(r.status) as Processing, progress: Number(r.progress),
   error: str(r.error), tracks: r.tracks ? (JSON.parse(String(r.tracks)) as Tracks) : undefined,
   objects: r.objects ? (JSON.parse(String(r.objects)) as ObjectTracks) : undefined,
-  gear: r.gear ? (JSON.parse(String(r.gear)) as GearCheck) : undefined, sop: r.sop ? (JSON.parse(String(r.sop)) as SopCheck) : undefined,
+  gear: r.gear ? (JSON.parse(String(r.gear)) as GearCheck) : undefined,
   credit: str(r.credit),
+  ...packResults(Object.fromEntries(PACK_RESULT_KEYS.map((k) => [k, r[k] ? JSON.parse(String(r[k])) : undefined]))),
 });
 const toEvent = (r: Row): DetectedEvent => ({
   id: String(r.id), cameraId: String(r.camera_id), videoId: String(r.video_id), type: String(r.type) as EventType,
@@ -347,19 +356,23 @@ export function insertVideo(v: Video, createdAt: string = new Date().toISOString
   return v;
 }
 
-/** Fields the analysis can change on a video. */
-export type VideoPatch = Partial<Pick<Video, 'src' | 'poster' | 'sprite' | 'durationS' | 'fps' | 'status' | 'progress' | 'error' | 'tracks' | 'objects' | 'gear' | 'sop'>>;
-const COLUMN: Record<keyof VideoPatch, string> = {
+type CoreField = 'src' | 'poster' | 'sprite' | 'durationS' | 'fps' | 'status' | 'progress' | 'error' | 'tracks' | 'objects' | 'gear';
+/** Fields the analysis can change on a video, the packs' result fields included (packResults). */
+export type VideoPatch = Partial<Pick<Video, CoreField> & PackVideo>;
+const COLUMN: Record<CoreField, string> = {
   src: 'src', poster: 'poster', sprite: 'sprite', durationS: 'duration_s', fps: 'fps', status: 'status', progress: 'progress', error: 'error', tracks: 'tracks', gear: 'gear',
-  sop: 'sop', objects: 'objects',
+  objects: 'objects',
 };
-const JSON_COLUMNS = new Set<keyof VideoPatch>(['tracks', 'objects', 'gear', 'sop']);
+const JSON_COLUMNS = new Set<string>(['tracks', 'objects', 'gear', ...PACK_RESULT_KEYS]);
+/** Column of a patch field; pack fields use their own name, and fields of a pack not in use are ignored. */
+const columnOf = (k: string): string | undefined => (k in COLUMN ? COLUMN[k as CoreField] : PACK_RESULT_KEYS.includes(k) ? k : undefined);
 
 export function updateVideo(id: string, patch: VideoPatch): Video | undefined {
-  const keys = Object.keys(patch) as (keyof VideoPatch)[];
+  const fields = patch as Record<string, unknown>;
+  const keys = Object.keys(fields).filter((k) => columnOf(k));
   if (keys.length) {
-    const values = keys.map((k) => (JSON_COLUMNS.has(k) ? JSON.stringify(patch[k]) : (patch[k] ?? null))) as (string | number | null)[];
-    db().prepare(`UPDATE videos SET ${keys.map((k) => `${COLUMN[k]} = ?`).join(', ')} WHERE id = ?`).run(...values, id);
+    const values = keys.map((k) => (JSON_COLUMNS.has(k) ? JSON.stringify(fields[k]) : (fields[k] ?? null))) as (string | number | null)[];
+    db().prepare(`UPDATE videos SET ${keys.map((k) => `${columnOf(k)} = ?`).join(', ')} WHERE id = ?`).run(...values, id);
   }
   // Analysis just finished: create its events now, whether or not anyone has the page open.
   if (patch.status === 'completed') refreshEvents(db(), { videoId: id });

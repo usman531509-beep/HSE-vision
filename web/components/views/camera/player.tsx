@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { EVENT, PROCESSING } from '@/lib/camera/labels';
+import { eventDef, PROCESSING } from '@/lib/camera/labels';
 import { boxesAt, fmtTime } from '@/lib/camera/geometry';
 import { PIPELINE } from '@/lib/camera/constants';
 import { describeBoxes } from '@/lib/camera/status';
@@ -168,10 +168,10 @@ function Playback({ video }: { video: Video }) {
             <button
               key={e.id}
               type="button"
-              aria-label={`${fmtTime(e.t)} ${EVENT[e.type].label}${e.trackId ? `, person-${e.trackId}` : ''}`}
+              aria-label={`${fmtTime(e.t)} ${eventDef(e.type).label}${e.trackId ? `, person-${e.trackId}` : ''}`}
               aria-pressed={e.id === eventId}
               onClick={() => selectEvent(e.id)}
-              className={cx('absolute top-0 h-3.5 w-2.5 -translate-x-1/2 rounded-[2px] ring-offset-1 aria-pressed:ring-2 aria-pressed:ring-ink', FILL[e.review === 'false_alarm' ? 'off' : EVENT[e.type].tone])}
+              className={cx('absolute top-0 h-3.5 w-2.5 -translate-x-1/2 rounded-[2px] ring-offset-1 aria-pressed:ring-2 aria-pressed:ring-ink', FILL[e.review === 'false_alarm' ? 'off' : eventDef(e.type).tone])}
               style={{ left: `${(e.t / duration) * 100}%` }}
             />
           ))}

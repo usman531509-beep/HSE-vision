@@ -3,9 +3,8 @@
 import { useState, type MouseEvent } from 'react';
 import { ZONE_LIMITS } from '@/lib/camera/constants';
 import { FRAME } from '@/lib/camera/geometry';
-import { ZONE_KIND, ZONE_KINDS } from '@/lib/camera/labels';
+import { ZONE_KINDS, zoneKindDef } from '@/lib/camera/labels';
 import type { Point, Zone, ZoneKind } from '@/lib/camera/types';
-import { ENTRY_EVENT } from '@/lib/camera/rules';
 import { useCamera } from '../../../camera/state';
 import { useConfirm } from '../../../confirm';
 import { btn, Card, cx, Icon, meta } from '../../../ui';
@@ -13,7 +12,7 @@ import { DraftShape, FrameLayer, ZoneShape } from '../overlay';
 import { field, fieldLabel } from '@/components/camera/fields';
 
 const MIN_POINTS = ZONE_LIMITS.minPoints;
-/** Swatch colour per area kind, matching the overlay (ZONE_KIND tone). */
+/** Swatch colour per area kind, matching the overlay (zoneKindDef tone). */
 const SWATCH: Record<'act' | 'watch', string> = { act: 'bg-act', watch: 'bg-watch' };
 
 /** Draw areas on a still from the camera, each of a kind that decides what the rules do with it (FR-B2).
@@ -25,7 +24,7 @@ export function ZoneEditor() {
   const [draft, setDraft] = useState<Point[]>([]);
   const [name, setName] = useState('');
   const [kind, setKind] = useState<ZoneKind>('restricted');
-  const defaultName = `${ZONE_KIND[kind].label} ${camZones.filter((z) => z.kind === kind).length + 1}`;
+  const defaultName = `${zoneKindDef(kind).label} ${camZones.filter((z) => z.kind === kind).length + 1}`;
 
   const addPoint = (e: MouseEvent<SVGSVGElement>): void => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -71,7 +70,7 @@ export function ZoneEditor() {
             <label className="flex min-w-[160px] flex-col gap-1.5">
               <span className={fieldLabel}>Kind</span>
               <select className={field} value={kind} onChange={(e) => setKind(e.target.value as ZoneKind)} aria-describedby="zone-kind-hint">
-                {ZONE_KINDS.map((k) => <option key={k} value={k}>{ZONE_KIND[k].label}</option>)}
+                {ZONE_KINDS.map((k) => <option key={k} value={k}>{zoneKindDef(k).label}</option>)}
               </select>
             </label>
             <label className="flex min-w-[200px] flex-1 flex-col gap-1.5">
@@ -82,7 +81,7 @@ export function ZoneEditor() {
             <button type="button" className={btn('light')} disabled={!draft.length} onClick={() => setDraft([])}>Clear</button>
             <button type="button" className={btn('dark')} disabled={draft.length < MIN_POINTS || saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save area'}</button>
           </div>
-          <p className={meta} id="zone-kind-hint">{ZONE_KIND[kind].hint}</p>
+          <p className={meta} id="zone-kind-hint">{zoneKindDef(kind).hint}</p>
           <p className={meta} role="status">
             {draft.length
               ? `${draft.length} ${draft.length === 1 ? 'corner' : 'corners'} placed${draft.length < MIN_POINTS ? `. Place at least ${MIN_POINTS}.` : '. Ready to save.'}`
@@ -134,7 +133,7 @@ function ZoneRow({ zone, hits, reviewed }: { zone: Zone; hits: number; reviewed:
 
   return (
     <li className="flex min-h-[56px] flex-wrap items-center gap-3 border-t border-line px-1 py-2.5 first:border-t-0">
-      <span className={cx('size-2.5 flex-none rounded-[2px]', SWATCH[ZONE_KIND[zone.kind].tone])} aria-hidden="true" />
+      <span className={cx('size-2.5 flex-none rounded-[2px]', SWATCH[zoneKindDef(zone.kind).tone])} aria-hidden="true" />
       {editing ? (
         <form className="flex min-w-0 flex-1 gap-2" onSubmit={(e) => { e.preventDefault(); void rename(); }}>
           <input
@@ -154,7 +153,7 @@ function ZoneRow({ zone, hits, reviewed }: { zone: Zone; hits: number; reviewed:
           <span className="min-w-0 flex-1">
             <b className="block text-[13.5px] font-medium">{zone.name}</b>
             <span className={meta}>
-              {ZONE_KIND[zone.kind].label} · {zone.points.length} corners · {ENTRY_EVENT[zone.kind]
+              {zoneKindDef(zone.kind).label} · {zone.points.length} corners · {zoneKindDef(zone.kind).entry
                 ? (hits ? `${hits} ${hits === 1 ? 'entry' : 'entries'} found in this camera’s videos` : 'no entries found in this camera’s videos')
                 : 'context only, no events of its own'}
             </span>

@@ -30,8 +30,8 @@ describe('camera database upgrade', () => {
     expect(cameras[0].checkFps).toBe(3);
     // New values are stored and read back.
     db.updateCamera({ ...cameras[0], siteRisk: 'high' });
-    db.createZone({ id: 'z-tank', cameraId: 'CAM 1', name: 'Tanks', kind: 'tank_area', points: zones[0].points });
+    db.createZone({ id: 'z-new', cameraId: 'CAM 1', name: 'Store', kind: 'restricted', points: zones[0].points });
     expect(db.getCamera('CAM 1')?.siteRisk).toBe('high');
-    expect(db.listAll().zones.map((z) => z.kind)).toEqual(['restricted', 'tank_area']);
+    expect(db.listAll().zones.map((z) => z.id)).toEqual(['z-old', 'z-new']);
   });
 });

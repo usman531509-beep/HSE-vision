@@ -2,7 +2,7 @@
    Server-only. Files live in <upload dir>/<video id>/events/, next to the video they are cut from. */
 import path from 'node:path';
 import { boxOf } from '../camera/geometry';
-import { EVENT } from '../camera/labels';
+import { eventDef } from '../camera/labels';
 import type { Box, DetectedEvent, Video } from '../camera/types';
 import { getVideo, listEvents, UPLOAD_DIR } from './camera-db';
 import { service } from './vision';
@@ -18,7 +18,7 @@ export const evidenceName = (eventId: string) => eventId.replace(/[^A-Za-z0-9_-]
 export const evidencePath = (videoId: string, eventId: string, kind: EvidenceKind) =>
   path.join(/*turbopackIgnore: true*/ UPLOAD_DIR, videoId, 'events', `${evidenceName(eventId)}.${EXT[kind]}`);
 
-/** What the key frame should box: the SOP finding, or the tracked person nearest the event time. */
+/** What the key frame should box: the pack finding (its box), or the tracked person nearest the event time. */
 export function boxFor(e: DetectedEvent, video: Video): Box | null {
   if (e.box) return e.box;
   const b = video.tracks ? boxOf(video.tracks, e.trackId, e.t) : undefined;
@@ -37,7 +37,7 @@ export async function requestEvidence(videoId: string): Promise<void> {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         video_dir: path.join(/*turbopackIgnore: true*/ UPLOAD_DIR, videoId),
-        items: events.map((e) => ({ name: evidenceName(e.id), t: e.t, box: boxFor(e, video), label: EVENT[e.type].label, detail: e.description })),
+        items: events.map((e) => ({ name: evidenceName(e.id), t: e.t, box: boxFor(e, video), label: eventDef(e.type).label, detail: e.description })),
       }),
     });
     if (!res.ok && res.status !== 400) console.error(`[camera] evidence for ${videoId}: vision service answered ${res.status}`);

@@ -1,14 +1,9 @@
-/* The "Rules" step of the pipeline: turns person tracks, gear verdicts, SOP findings and the camera's set-up into events.
+/* The "Rules" step of the pipeline: turns person tracks, gear verdicts, pack findings and the camera's set-up into events.
    Runs on the server (lib/server/camera-db.ts) after analysis and whenever a camera, area or gear rule changes. */
-import { EVENT, GEAR_LABEL, ZONE_KIND } from './labels';
-import { boxOf, footPoint, insidePolygon } from './geometry';
-import type { Camera, EntryEvent, GearSighting, Point, RawEvent, Video, Zone, ZoneKind } from './types';
-
-/** FR-B2: the event a person walking into an area of each kind raises. Kinds left out (decant bay, pump island) are
-    places people belong, so they raise nothing themselves; they only add context to events inside them. */
-export const ENTRY_EVENT: Partial<Record<ZoneKind, EntryEvent>> = {
-  restricted: 'restricted_zone_entry', tank_area: 'tank_area_entry', generator: 'generator_entry',
-};
+import { GEAR_LABEL, zoneKindDef } from './labels';
+import { footPoint, insidePolygon } from './geometry';
+import { PACKS } from './packs';
+import type { Camera, GearSighting, RawEvent, Video, Zone } from './types';
 
 interface Run { start: number; confs: number[]; lastSeen: number }
 
@@ -61,7 +56,8 @@ export function buildEvents(video: Video, camera: Camera, zones: Zone[]): RawEve
 
   const camZones = zones.filter((z) => z.cameraId === camera.id && z.points.length >= 3);
   for (const zone of camZones) {
-    const type = ENTRY_EVENT[zone.kind];
+    // FR-B2: only kinds with an entry event raise one; the rest are places people belong.
+    const type = zoneKindDef(zone.kind).entry;
     if (!type) continue;
     for (const [trackId, runs] of zoneRuns(video, zone, minSamples)) {
       runs.forEach((run, n) => {
@@ -87,34 +83,13 @@ export function buildEvents(video: Video, camera: Camera, zones: Zone[]): RawEve
     });
   }
 
-  // SOP findings were confirmed by the vision service (it keeps state across live clips); each becomes one event.
-  const seen = new Map<string, number>();
-  for (const f of video.sop?.events ?? []) {
-    const n = seen.get(f.type) ?? 0;
-    seen.set(f.type, n + 1);
-    events.push({
-      id: `${video.id}:sop:${f.type}:${n}`, cameraId: camera.id, videoId: video.id, type: f.type,
-      description: f.since_s >= 1 ? `${EVENT[f.type].label}, for ${Math.round(f.since_s)} s` : EVENT[f.type].label,
-      t: f.t, frame: frameOf(f.t), confidence: f.confidence, trackId: 0, box: f.box,
-    });
-  }
+  for (const pack of PACKS) events.push(...(pack.eventsFromVideo?.(video, { camera, zones: camZones, frameOf }) ?? []));
 
-  const context = camZones.filter((z) => !ENTRY_EVENT[z.kind]);
-  return events.map((e) => withContext(e, video, context)).sort((a, b) => a.t - b.t);
+  return events.map((e) => withContext(e, video, camZones)).sort((a, b) => a.t - b.t);
 }
 
-/** Where on the floor an event happened: the bottom centre of its SOP box, or the feet of its tracked person. */
-function whereOf(e: RawEvent, video: Video): Point | undefined {
-  if (e.box) return { x: e.box[0] + e.box[2] / 2, y: e.box[1] + e.box[3] };
-  const b = video.tracks ? boxOf(video.tracks, e.trackId, e.t) : undefined;
-  return b ? footPoint(b) : undefined;
-}
-
-/** Names the context areas (decant bay, pump island) an event happened in, so a reviewer judging, say, a missing vest
-    knows it was in the unloading bay while the tanker was there. */
-function withContext(e: RawEvent, video: Video, contextZones: Zone[]): RawEvent {
-  const at = whereOf(e, video);
-  const inside = at ? contextZones.filter((z) => insidePolygon(at, z.points)) : [];
-  if (!inside.length) return e;
-  return { ...e, description: `${e.description}, inside ${inside.map((z) => `${z.name} (${ZONE_KIND[z.kind].label.toLowerCase()})`).join(' and ')}` };
+/** Adds what packs say about where an event happened (for example the unloading bay it was in) to its description. */
+function withContext(e: RawEvent, video: Video, zones: Zone[]): RawEvent {
+  const context = PACKS.flatMap((p) => p.zoneContext?.(e, video, zones) ?? []);
+  return context.length ? { ...e, description: `${e.description}, ${context.join(', ')}` } : e;
 }

@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { cameraApi } from '@/lib/camera/api';
 import { INCIDENT_STATUS, INCIDENT_STATUSES, incidentNo } from '@/lib/camera/incidents';
-import { EVENT } from '@/lib/camera/labels';
+import { eventDef } from '@/lib/camera/labels';
 import { SEVERITY } from '@/lib/camera/triage';
 import type { Incident, IncidentStatus } from '@/lib/camera/types';
 import { PAGES } from '@/lib/pages';
@@ -99,7 +99,7 @@ function Detail({ incident: i, onStatus }: { incident: Incident; onStatus: (s: I
       <div>
         <KV k="Happened" v={when(i.occurredAt)} />
         <KV k="Filed" v={when(i.createdAt)} />
-        <KV k="Use case" v={EVENT[i.type].label} />
+        <KV k="Use case" v={eventDef(i.type).label} />
         <KV k="What happened" v={i.description} />
         {i.decisionUndoneAt ? <KV k="Decision undone" v={`${when(i.decisionUndoneAt)}, after work had started, so the incident was kept`} /> : null}
       </div>

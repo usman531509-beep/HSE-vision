@@ -1,20 +1,19 @@
 /* Camera module data shapes. They follow HSE_Camera_Module_Docs/04_API_AND_DATA_STRUCTURE.md,
    so the demo source can later be swapped for the FastAPI responses without touching the screens. */
+import type { PackEventType, PackLive, PackVideo, PackZoneKind } from './packs';
 import type { Severity } from './triage';
 
 export type Gear = 'helmet' | 'vest' | 'gloves' | 'hairnet' | 'mask';
 /** Objects tracked beside people, from the same COCO detector pass (FR-B1). No rule uses them yet.
     Keep in step with OBJECTS in vision-service/pipeline.py. */
 export type TrackedObject = 'car' | 'motorcycle' | 'bottle';
-/** Petrol-station SOP rules the vision service checks; a broken rule becomes an event of that type.
-    Keep in step with RULES in vision-service/sop.py. */
-export type SopRule = 'tanker_moved' | 'no_extinguisher' | 'no_attendant' | 'no_cones' | 'no_vest' | 'fire_smoke' | 'smoking' | 'spill';
-/** What a drawn area is (FR-B2). restricted, tank_area and generator raise an event when a person walks in;
-    decant (the tanker unloading bay) and pump_island only add context to events inside them. Labels in labels.ts. */
-export type ZoneKind = 'restricted' | 'decant' | 'pump_island' | 'tank_area' | 'generator';
-/** Event types raised by a person entering an area of a kind that forbids it (ENTRY_EVENT in rules.ts). */
-export type EntryEvent = 'restricted_zone_entry' | 'tank_area_entry' | 'generator_entry';
-export type EventType = EntryEvent | 'possible_missing_ppe' | SopRule;
+/** What a drawn area is (FR-B2). The core knows `restricted` (anyone walking in is an event); packs add more
+    (packs.ts). How each kind is labelled and what it raises is in labels.ts (zoneKindDef). */
+export type CoreZoneKind = 'restricted';
+export type ZoneKind = CoreZoneKind | PackZoneKind;
+/** Event types the core rules raise; packs add theirs (packs.ts). Labels and severities are in labels.ts (eventDef). */
+export type CoreEventType = 'restricted_zone_entry' | 'possible_missing_ppe';
+export type EventType = CoreEventType | PackEventType;
 /** How much a camera's site raises or lowers its events' priority (FR-C3); factors in triage.ts. */
 export type SiteRisk = 'low' | 'normal' | 'high';
 /** A reviewer's decision (FR-D3). confirmed = Accepted, false_alarm = Rejected (with a reason), merged = a duplicate
@@ -93,7 +92,9 @@ export type ObjectBox = [number, number, number, number, number, number, Tracked
 /** Tracked objects, sampled like Tracks: [seconds, boxes]. `classes`: what the detector looked for. */
 export interface ObjectTracks { fps: number; w: number; h: number; classes: TrackedObject[]; frames: [number, ObjectBox[]][] }
 
-export interface Video {
+/** A video and its analysis; packs add their own result fields (PackVideo). */
+export type Video = VideoFields & PackVideo;
+interface VideoFields {
   id: string;
   cameraId: string;
   fileName: string;
@@ -117,8 +118,6 @@ export interface Video {
   objects?: ObjectTracks;
   /** Safety-gear results; absent for videos analysed before gear checks existed. */
   gear?: GearCheck;
-  /** Petrol-station SOP results; absent for videos analysed before SOP checks existed. */
-  sop?: SopCheck;
   credit?: string;
 }
 
@@ -128,21 +127,6 @@ export interface GearSighting { videoId: string; trackId: number; gear: Gear; se
 /** Which gear the analysis could check in a video, and what it decided per person.
     A person missing from `sightings` for a checked item was not seen clearly enough to say. */
 export interface GearCheck { checked: Gear[]; sightings: Omit<GearSighting, 'videoId'>[] }
-
-/** A broken SOP rule the vision service confirmed (it lasted the rule's minimum time). */
-export interface SopFinding {
-  type: SopRule;
-  /** Seconds into the video where it was confirmed. */
-  t: number;
-  confidence: number;
-  /** How long the rule had been broken when it was confirmed, in seconds. */
-  since_s: number;
-  /** What the finding is about: the fire, the smoker, the spill, or the tanker something is missing from. */
-  box: Box;
-}
-
-/** Which SOP rules the analysis could check (their models were installed), and what it found. */
-export interface SopCheck { checked: SopRule[]; events: SopFinding[] }
 
 export interface CameraEvent {
   id: string;
@@ -157,7 +141,7 @@ export interface CameraEvent {
   trackId: number;
   zoneId?: string;
   gear?: Gear;
-  /** Box to highlight on the evidence frame when the event is not about a tracked person (SOP events). */
+  /** Box to highlight on the evidence frame when the event is not about a tracked person (pack findings). */
   box?: Box;
   /** How many times this happened within the merge window, this one included (FR-C2; see merge.ts). */
   repeats: number;
@@ -176,8 +160,10 @@ export type DetectedEvent = Omit<CameraEvent, 'review' | 'detectedType' | 'reaso
 /** An event straight from the rules, before repeats are merged. */
 export type RawEvent = Omit<DetectedEvent, 'repeats'>;
 
-/** What the Live view shows about one camera. `off` means the vision service is not analysing it. */
-export interface LiveStatus {
+/** What the Live view shows about one camera. `off` means the vision service is not analysing it. Packs add their
+    own fields (PackLive). */
+export type LiveStatus = LiveFields & PackLive;
+interface LiveFields {
   state: 'off' | 'connecting' | 'live' | 'error' | 'stopped';
   error: string | null;
   /** People in view right now. */
@@ -196,8 +182,6 @@ export interface LiveStatus {
   downSince: string | null;
   /** Ended outages in the last 24 hours. */
   outagesLastDay: number;
-  /** The last station SOP check; null when the SOP models are not installed or no check has run yet. */
-  sop: LiveSop | null;
 }
 
 /** A camera, DVR or NVR that answered the ONVIF discovery probe (FR-A1). */
@@ -211,14 +195,3 @@ export interface DiscoveredCamera {
 
 /** A time a camera stopped sending pictures, from the vision service's outage log (FR-A3). */
 export interface Outage { start: string; end: string; seconds: number; reason: string }
-
-/** One class the SOP models found on the last live check (vision-service/sop.py class names). */
-export interface LiveDetection { name: string; conf: number }
-
-/** A rule's state on the last live check. `idle`: a tanker rule waiting for a parked tanker.
-    `broken`: failing for `sinceS` seconds and `samples` checks; it becomes an event at `needS` and `needSamples`. */
-export type LiveRule =
-  | { type: SopRule; state: 'ok' | 'idle' }
-  | { type: SopRule; state: 'broken'; sinceS: number; needS: number; samples: number; needSamples: number; raised: boolean };
-
-export interface LiveSop { unloading: boolean; detections: LiveDetection[]; rules: LiveRule[] }

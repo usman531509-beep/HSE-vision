@@ -4,7 +4,7 @@ import type { RawEvent } from './types';
 
 const T0 = Date.parse('2026-12-01T10:00:00Z');
 const ev = (over: Partial<RawEvent> = {}): RawEvent => ({
-  id: 'x', cameraId: 'CAM 1', videoId: 'live-0000aaaa', type: 'no_vest', description: 'd', t: 0, frame: 0, confidence: 0.7, trackId: 0, ...over,
+  id: 'x', cameraId: 'CAM 1', videoId: 'live-0000aaaa', type: 'possible_missing_ppe', description: 'd', t: 0, frame: 0, confidence: 0.7, trackId: 0, ...over,
 });
 /** An occurrence `s` seconds after T0. */
 const at = (s: number, over: Partial<RawEvent> = {}, live = true): Occurrence => ({ event: ev({ id: `e${s}`, ...over }), at: T0 + s * 1000, live });
@@ -23,7 +23,7 @@ describe('mergeRepeats (FR-C2)', () => {
 
   it('keeps different rules, areas, gear and cameras apart', () => {
     const out = mergeRepeats([
-      at(0), at(10, { type: 'smoking' }), at(20, { cameraId: 'CAM 2' }),
+      at(0), at(10, { type: 'restricted_zone_entry' }), at(20, { cameraId: 'CAM 2' }),
       at(30, { type: 'restricted_zone_entry', zoneId: 'z1' }), at(40, { type: 'restricted_zone_entry', zoneId: 'z2' }),
       at(50, { type: 'possible_missing_ppe', gear: 'helmet' }), at(60, { type: 'possible_missing_ppe', gear: 'vest' }),
     ], 300);

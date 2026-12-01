@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { parseReview } from '../server/validate';
-import { dueAt, priority, priorityContexts, queueOrder, SEVERITY_OF, timeLeft, type PriorityContext } from './triage';
+import { dueAt, priority, priorityContexts, queueOrder, severityOf, timeLeft, type PriorityContext } from './triage';
 import type { Camera, CameraEvent, Video } from './types';
 
 const START = '2026-12-01T10:00:00.000Z';
 const video: Video = { id: 'v', cameraId: 'C', fileName: 'f', src: '', recordedAt: '', startedAt: START, durationS: 30, fps: 25, status: 'completed' };
 const ev = (over: Partial<CameraEvent>): CameraEvent => ({
-  id: 'e', cameraId: 'C', videoId: 'v', type: 'no_vest', description: '', t: 0, frame: 0, confidence: 0.8, trackId: 0, repeats: 1, review: 'needs_review', ...over,
+  id: 'e', cameraId: 'C', videoId: 'v', type: 'restricted_zone_entry', description: '', t: 0, frame: 0, confidence: 0.8, trackId: 0, repeats: 1, review: 'needs_review', ...over,
 });
 const at = (min: number) => Date.parse(START) + min * 60_000;
 const plain: PriorityContext = { siteRisk: 'normal', acceptedBefore: 0 };
@@ -14,26 +14,28 @@ const byConfidence = (e: CameraEvent) => e.confidence;
 
 describe('triage', () => {
   it('gives each use case a severity and a response deadline from it', () => {
-    expect(SEVERITY_OF.fire_smoke).toBe('critical');
-    expect(SEVERITY_OF.no_vest).toBe('high');
-    expect(dueAt(ev({ type: 'fire_smoke', t: 60 }), video)).toBe(at(1 + 5));
-    expect(dueAt(ev({ type: 'no_vest' }), video)).toBe(at(15));
+    expect(severityOf('restricted_zone_entry')).toBe('high');
+    expect(severityOf('possible_missing_ppe')).toBe('medium');
+    expect(dueAt(ev({ t: 60 }), video)).toBe(at(1 + 15));
     expect(dueAt(ev({ type: 'possible_missing_ppe' }), video)).toBe(at(60));
+    // A stored type whose pack is switched off still gets a deadline.
+    expect(severityOf('retired_rule' as never)).toBe('medium');
   });
 
   it('orders open events by time left, then priority; decided ones after', () => {
     const q = queueOrder([
-      ev({ id: 'decided', review: 'confirmed', type: 'fire_smoke', decidedAt: START }),
+      ev({ id: 'decided', review: 'confirmed', decidedAt: START }),
       ev({ id: 'ppe', type: 'possible_missing_ppe' }),           // due +60
-      ev({ id: 'fire', type: 'fire_smoke', t: 300 }),            // due +10
-      ev({ id: 'vest-low', confidence: 0.5 }),                   // due +15
-      ev({ id: 'vest-high', confidence: 0.9 }),                  // due +15, higher priority
+      ev({ id: 'later', t: 300 }),                               // due +20
+      ev({ id: 'area-low', confidence: 0.5 }),                   // due +15
+      ev({ id: 'area-high', confidence: 0.9 }),                  // due +15, higher priority
     ], () => video, byConfidence);
-    expect(q.map((e) => e.id)).toEqual(['fire', 'vest-high', 'vest-low', 'ppe', 'decided']);
+    expect(q.map((e) => e.id)).toEqual(['area-high', 'area-low', 'later', 'ppe', 'decided']);
   });
 
   it('scores priority from severity, confidence and repeats (capped)', () => {
-    expect(priority(ev({ type: 'fire_smoke', confidence: 1 }), plain)).toBe(3);
+    expect(priority(ev({ confidence: 1 }), plain)).toBe(2);
+    expect(priority(ev({ type: 'possible_missing_ppe', confidence: 1 }), plain)).toBe(1);
     expect(priority(ev({ confidence: 0.5, repeats: 3 }), plain)).toBe(1.5);
     expect(priority(ev({ confidence: 0.5, repeats: 50 }), plain)).toBe(2);
   });
@@ -57,18 +59,13 @@ describe('triage', () => {
       ev({ id: 'too-old', review: 'confirmed', t: days(5) }),
       ev({ id: 'rejected', review: 'false_alarm', t: days(36) }),
       ev({ id: 'later', review: 'confirmed', t: days(41) }),
-      ev({ id: 'other-rule', review: 'confirmed', type: 'no_cones', t: days(39) }),
+      ev({ id: 'other-rule', review: 'confirmed', type: 'possible_missing_ppe', t: days(39) }),
       ev({ id: 'other-camera', review: 'confirmed', cameraId: 'D', t: days(39) }),
     ];
     const contextOf = priorityContexts(events, cameras, () => video);
     expect(contextOf(now)).toEqual({ siteRisk: 'high', acceptedBefore: 2 });
     // A camera that no longer exists falls back to normal risk.
     expect(contextOf(events[7]).siteRisk).toBe('normal');
-  });
-
-  it('gives area entries of the tank and generator a high severity', () => {
-    expect(SEVERITY_OF.tank_area_entry).toBe('high');
-    expect(SEVERITY_OF.generator_entry).toBe('high');
   });
 
   it('says how much time is left or how late it is', () => {
@@ -86,7 +83,7 @@ describe('review decisions (FR-D3)', () => {
   });
 
   it('keeps a reclassification, refuses unknown types, and drops fields that do not apply', () => {
-    expect(parseReview({ review: 'confirmed', reclass: 'smoking', reason: 'Other' })).toEqual({ ok: true, value: { review: 'confirmed', reclass: 'smoking' } });
+    expect(parseReview({ review: 'confirmed', reclass: 'possible_missing_ppe', reason: 'Other' })).toEqual({ ok: true, value: { review: 'confirmed', reclass: 'possible_missing_ppe' } });
     expect(parseReview({ review: 'confirmed', reclass: 'teleport' }).ok).toBe(false);
     expect(parseReview({ review: 'later' }).ok).toBe(false);
   });

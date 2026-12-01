@@ -6,7 +6,7 @@ import type { CameraEvent, Video } from './types';
 
 const video: Video = { id: 'v', cameraId: 'C', fileName: 'f', src: '', recordedAt: '', startedAt: '2026-12-01T10:00:00.000Z', durationS: 30, fps: 25, status: 'completed' };
 const ev = (over: Partial<CameraEvent>): CameraEvent => ({
-  id: 'e', cameraId: 'C', videoId: 'v', type: 'no_vest', description: '', t: 0, frame: 0, confidence: 0.8, trackId: 0, repeats: 1, review: 'needs_review', ...over,
+  id: 'e', cameraId: 'C', videoId: 'v', type: 'possible_missing_ppe', description: '', t: 0, frame: 0, confidence: 0.8, trackId: 0, repeats: 1, review: 'needs_review', ...over,
 });
 
 describe('incidents from decisions (FR-D6)', () => {
@@ -34,9 +34,9 @@ describe('incidents from decisions (FR-D6)', () => {
 
 describe('shadow mode (FR-C4)', () => {
   it('treats a use case as live unless it is put in shadow, by the detected rule', () => {
-    expect(modeOf({}, 'smoking')).toBe('live');
-    expect(modeOf({ smoking: 'shadow' }, 'smoking')).toBe('shadow');
-    expect(ruleType(ev({ type: 'smoking', detectedType: 'fire_smoke' }))).toBe('fire_smoke');
+    expect(modeOf({}, 'restricted_zone_entry')).toBe('live');
+    expect(modeOf({ restricted_zone_entry: 'shadow' }, 'restricted_zone_entry')).toBe('shadow');
+    expect(ruleType(ev({ type: 'possible_missing_ppe', detectedType: 'restricted_zone_entry' }))).toBe('restricted_zone_entry');
   });
 
   it('gives shadow events no timer and queues them after open live events', () => {
@@ -44,10 +44,10 @@ describe('shadow mode (FR-C4)', () => {
     expect(needsResponse(ev({ shadow: true }))).toBe(false);
     const q = queueOrder([
       ev({ id: 'decided', review: 'confirmed', decidedAt: '2026-12-01T10:05:00.000Z' }),
-      ev({ id: 'shadow-fire', type: 'fire_smoke', shadow: true }),   // would be first if it were live
+      ev({ id: 'shadow-area', type: 'restricted_zone_entry', shadow: true }),   // would be first if it were live
       ev({ id: 'live-ppe', type: 'possible_missing_ppe' }),
     ], () => video, (e) => e.confidence);
-    expect(q.map((e) => e.id)).toEqual(['live-ppe', 'shadow-fire', 'decided']);
+    expect(q.map((e) => e.id)).toEqual(['live-ppe', 'shadow-area', 'decided']);
   });
 
   it('leaves shadow events out of totals but counts their decisions per rule', () => {
@@ -55,9 +55,9 @@ describe('shadow mode (FR-C4)', () => {
       ev({ id: 'a', shadow: true, review: 'confirmed' }),
       ev({ id: 'b', shadow: true, review: 'false_alarm', reason: 'Not a violation' }),
       ev({ id: 'c', shadow: true, review: 'escalated' }),
-      ev({ id: 'd', type: 'smoking' }),
+      ev({ id: 'd', type: 'restricted_zone_entry' }),
     ];
     expect(liveOnly(events).map((e) => e.id)).toEqual(['d']);
-    expect(ruleStats(events)).toEqual({ no_vest: { accepted: 2, rejected: 1, open: 0 }, smoking: { accepted: 0, rejected: 0, open: 1 } });
+    expect(ruleStats(events)).toEqual({ possible_missing_ppe: { accepted: 2, rejected: 1, open: 0 }, restricted_zone_entry: { accepted: 0, rejected: 0, open: 1 } });
   });
 });

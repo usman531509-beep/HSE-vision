@@ -17,15 +17,19 @@ describe('training export (FR-D5)', () => {
   });
 
   it('writes a YOLO line: class id, centre and size as fractions of the image', () => {
-    const id = TRAINING_CLASSES.indexOf('smoking');
-    expect(yoloLine('smoking', [320, 180, 640, 360], 1280, 720)).toBe(`${id} 0.500000 0.500000 0.500000 0.500000`);
+    const id = TRAINING_CLASSES.indexOf('possible_missing_ppe');
+    expect(yoloLine('possible_missing_ppe', [320, 180, 640, 360], 1280, 720)).toBe(`${id} 0.500000 0.500000 0.500000 0.500000`);
     expect(yoloLine('restricted_zone_entry', [0, 0, 128, 72], 1280, 720)).toBe('0 0.050000 0.050000 0.100000 0.100000');
   });
 
   it('clips boxes to the image and drops boxes outside it', () => {
     // Half the box hangs off the left edge: only the visible half is labelled.
-    expect(yoloLine('spill', [-100, 0, 200, 720], 1280, 720)).toBe(`${TRAINING_CLASSES.indexOf('spill')} 0.039063 0.500000 0.078125 1.000000`);
-    expect(yoloLine('spill', [1300, 0, 50, 50], 1280, 720)).toBeNull();
+    expect(yoloLine('restricted_zone_entry', [-100, 0, 200, 720], 1280, 720)).toBe('0 0.039063 0.500000 0.078125 1.000000');
+    expect(yoloLine('restricted_zone_entry', [1300, 0, 50, 50], 1280, 720)).toBeNull();
+  });
+
+  it('writes no line for a stored type that is not a class now (its pack is switched off)', () => {
+    expect(yoloLine('retired_rule' as never, [0, 0, 128, 72], 1280, 720)).toBeNull();
   });
 
   it('names every class in data.yaml by its id', () => {

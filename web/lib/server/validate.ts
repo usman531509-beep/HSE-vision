@@ -1,7 +1,7 @@
 /* Checks request bodies before they reach the database. Each parser returns the clean value or an error message. */
 import { CHECK_FPS, CONFIRM_OPTIONS, STREAM, ZONE_LIMITS } from '../camera/constants';
 import { FRAME } from '../camera/geometry';
-import { EVENT, GEARS, REJECT_REASONS, REVIEWS, ZONE_KINDS } from '../camera/labels';
+import { GEARS, isEventType, REJECT_REASONS, REVIEWS, ZONE_KINDS } from '../camera/labels';
 import { parseStreamSource, sourceProblem } from '../camera/stream';
 import { INCIDENT_STATUSES } from '../camera/incidents';
 import { RULE_MODES } from '../camera/rule-modes';
@@ -85,7 +85,7 @@ export function parseReview(body: unknown): Parsed<ReviewRecord> {
   const reason = typeof body.reason === 'string' ? body.reason : undefined;
   if (review === 'false_alarm' && !(REJECT_REASONS as readonly string[]).includes(reason ?? '')) return fail(`Give a reason to reject: ${REJECT_REASONS.join(', ')}.`);
   const reclass = body.reclass == null || body.reclass === '' ? undefined : (body.reclass as EventType);
-  if (reclass && !(reclass in EVENT)) return fail('Unknown event type to reclassify as.');
+  if (reclass && !isEventType(reclass)) return fail('Unknown event type to reclassify as.');
   const mergedInto = typeof body.mergedInto === 'string' && body.mergedInto ? body.mergedInto : undefined;
   if (review === 'merged' && !mergedInto) return fail('Choose the event this one duplicates.');
   return { ok: true, value: { review, reason: review === 'false_alarm' ? reason : undefined, reclass, mergedInto: review === 'merged' ? mergedInto : undefined } };
@@ -93,7 +93,7 @@ export function parseReview(body: unknown): Parsed<ReviewRecord> {
 
 /** A use case's mode (FR-C4), for PUT /api/rules/[type]. */
 export function parseRuleMode(type: string, body: unknown): Parsed<{ type: EventType; mode: RuleMode }> {
-  if (!(type in EVENT)) return fail('Unknown use case.');
+  if (!isEventType(type)) return fail('Unknown use case.');
   const mode = isObject(body) ? body.mode : undefined;
   if (!RULE_MODES.includes(mode as RuleMode)) return fail(`Mode must be one of: ${RULE_MODES.join(', ')}.`);
   return { ok: true, value: { type: type as EventType, mode: mode as RuleMode } };

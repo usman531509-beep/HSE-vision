@@ -1,6 +1,7 @@
 /* Triage (FR-D1, D4, C3): each event's severity, response deadline and priority, and the order of the review queue.
    Pure, so the console and any report agree. */
 import type { Tone } from '../data';
+import { eventDef } from './labels';
 import type { Camera, CameraEvent, EventType, SiteRisk, Video } from './types';
 
 export type Severity = 'critical' | 'high' | 'medium';
@@ -12,13 +13,8 @@ export const SEVERITY: Record<Severity, { label: string; tone: Tone; weight: num
 };
 export const SEVERITIES = Object.keys(SEVERITY) as Severity[];
 
-/** Severity of each kind of event. A reclassified event takes the severity of its new type. */
-export const SEVERITY_OF: Record<EventType, Severity> = {
-  fire_smoke: 'critical', smoking: 'critical', spill: 'critical', tanker_moved: 'critical',
-  no_extinguisher: 'high', no_attendant: 'high', no_cones: 'high', no_vest: 'high', restricted_zone_entry: 'high',
-  tank_area_entry: 'high', generator_entry: 'high',
-  possible_missing_ppe: 'medium',
-};
+/** Severity of an event type (EventDef.severity). A reclassified event takes the severity of its new type. */
+export const severityOf = (type: EventType): Severity => eventDef(type).severity;
 
 /** Only these still need a decision. */
 export const isOpen = (e: CameraEvent) => e.review === 'needs_review';
@@ -32,7 +28,7 @@ export function raisedAt(e: Pick<CameraEvent, 't'>, video: Video | undefined): n
   return (Number.isNaN(start) ? Date.now() : start) + e.t * 1000;
 }
 
-export const dueAt = (e: CameraEvent, video: Video | undefined) => raisedAt(e, video) + SEVERITY[SEVERITY_OF[e.type]].respondMin * 60_000;
+export const dueAt = (e: CameraEvent, video: Video | undefined) => raisedAt(e, video) + SEVERITY[severityOf(e.type)].respondMin * 60_000;
 
 /** FR-C3 site risk: set per camera; scales the priority of everything that camera raises. */
 export const SITE_RISK: Record<SiteRisk, { label: string; factor: number }> = {
@@ -55,7 +51,7 @@ export interface PriorityContext { siteRisk: SiteRisk; acceptedBefore: number }
 /** The five factors of an event's priority, for the score and for explaining it. */
 export function priorityFactors(e: CameraEvent, ctx: PriorityContext) {
   return {
-    severity: SEVERITY[SEVERITY_OF[e.type]].weight,
+    severity: SEVERITY[severityOf(e.type)].weight,
     confidence: e.confidence,
     repeats: Math.min(REPEATS_CAP, 1 + REPEATS_STEP * (e.repeats - 1)),
     siteRisk: SITE_RISK[ctx.siteRisk].factor,

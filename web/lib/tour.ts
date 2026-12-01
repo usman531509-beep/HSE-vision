@@ -44,7 +44,7 @@ export const TOURS: Record<string, TourStep[]> = {
   ],
   cameras: [
     HEAD('Cameras', 'Two tabs: a Live wall of every camera now, and Recorded analysis for uploaded clips.'),
-    { target: 'camera', title: 'Camera wall', body: 'Every connected camera live, with detection boxes. Beside each picture: what the models found on the last check and where each station SOP rule stands.' },
+    { target: 'camera', title: 'Camera wall', body: 'Every connected camera live, with detection boxes. Beside each picture: what the models found on the last check.' },
   ],
   spatial: [
     HEAD('Spatial view', 'A live 3D model of the hall. People and vehicles seen by the cameras are placed on the floor and checked against the rules.'),
