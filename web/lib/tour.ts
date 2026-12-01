@@ -92,10 +92,10 @@ export const TOURS: Record<string, TourStep[]> = {
     { target: 'heat-measures', title: 'Pilot measures', body: 'Accuracy, adoption and outcome: how the four-week pilot is judged.' },
   ],
   incidents: [
-    HEAD('Incidents & near-misses', 'Every incident from first report to a filed investigation.'),
-    { target: 'kpis', title: 'This month at a glance', body: 'Open incidents, near-misses and how fast they are closed.' },
-    { target: 'list', title: 'Incident list', body: 'Filter by type and pick one to open its investigation.' },
-    { target: 'detail', title: 'Investigation', body: 'Progress through the stages, likely causes, the standard clauses involved and a drafted report. A person approves it before it is filed.' },
+    HEAD('Incidents', 'Filed when a reviewer accepts or escalates a camera event in Triage.'),
+    { target: 'kpis', title: 'At a glance', body: 'How many incidents are open, being investigated and closed.' },
+    { target: 'list', title: 'Incident list', body: 'Filter by status and pick one to open it.' },
+    { target: 'detail', title: 'Incident', body: 'The key frame, a link to the event clip and the event in Triage, and the status: open, investigating or closed.' },
   ],
   permits: [
     HEAD('Permits & lockout', 'Hot work, confined space and lockout, checked before any alarm is raised.'),

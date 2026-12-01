@@ -1,17 +1,20 @@
 'use client';
 
 import { EVENT, isSop, PROCESSING, REVIEW, REVIEWS, SOP_GROUP } from '@/lib/camera/labels';
+import { liveOnly } from '@/lib/camera/rule-modes';
 import type { CameraEvent } from '@/lib/camera/types';
 import { useCamera } from '../../camera/state';
 import { Card, Cells, Chip, Legend, meta, Num, Sq, Table } from '../../ui';
 
 const count = (events: CameraEvent[], f: (e: CameraEvent) => boolean) => events.filter(f).length;
 
-/** Totals per camera over every video analysed in this preview. */
+/** Totals per camera over every video analysed in this preview. Shadow-mode rules (FR-C4) are not counted. */
 export function ByCameraCard() {
-  const { cameras, videos, events, camId, selectCamera } = useCamera();
+  const { cameras, videos, events: all, camId, selectCamera } = useCamera();
+  const events = liveOnly(all);
+  const shadow = all.length - events.length;
   return (
-    <Card tour="cam-analytics" title="By camera" sub="Every video analysed in this preview">
+    <Card tour="cam-analytics" title="By camera" sub={`Every video analysed in this preview${shadow ? ` · ${shadow} shadow-mode ${shadow === 1 ? 'event' : 'events'} not counted` : ''}`}>
       <Table head={['Camera', 'Videos', 'People tracked', EVENT.restricted_zone_entry.short, EVENT.possible_missing_ppe.short, SOP_GROUP, 'To review']}>
         {cameras.map((c) => {
           const vids = videos.filter((v) => v.cameraId === c.id);
@@ -46,9 +49,9 @@ export function ByCameraCard() {
   );
 }
 
-/** How far the safety officer has got with reviewing, across all cameras. */
+/** How far the safety officer has got with reviewing, across all cameras; shadow-mode events are left out. */
 export function ReviewCard() {
-  const { events } = useCamera();
+  const events = liveOnly(useCamera().events);
   const total = events.length;
   const by = (r: keyof typeof REVIEW) => count(events, (e) => e.review === r);
   const reviewed = total - by('needs_review');

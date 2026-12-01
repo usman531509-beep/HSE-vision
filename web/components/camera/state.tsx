@@ -6,8 +6,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { cameraApi, type CameraData } from '@/lib/camera/api';
 import { PREVIEW_MESSAGE, uploadProblem } from '@/lib/camera/constants';
+import { modeOf } from '@/lib/camera/rule-modes';
 import { sightingsOf } from '@/lib/camera/rules';
-import type { Camera, CameraEvent, GearSighting, Point, ReviewRecord, Video, ZoneKind } from '@/lib/camera/types';
+import type { Camera, CameraEvent, EventType, GearSighting, Point, ReviewRecord, RuleMode, Video, ZoneKind } from '@/lib/camera/types';
 import { LoadPanel, Notice, PreviewBanner } from './status-panel';
 
 const POLL_MS = 1500;
@@ -25,6 +26,8 @@ interface CameraApi extends CameraData, Selection {
   selectEvent: (id: string | null) => void;
   /** Saves a reviewer's decision (FR-D3); shown at once, put back if the server refuses it. */
   review: (eventId: string, rec: ReviewRecord) => void;
+  /** Puts a use case live or in shadow mode (FR-C4); shown at once, put back if the server refuses it. */
+  setRuleMode: (type: EventType, mode: RuleMode) => void;
   /** Resolves true when saved; on failure the reason is shown in the notice bar. */
   saveCamera: (c: Camera) => Promise<boolean>;
   addCamera: () => Promise<void>;
@@ -93,12 +96,14 @@ export function CameraProvider({ children }: { children: ReactNode }) {
   const events = useMemo<CameraEvent[]>(
     () => (data?.events ?? []).map((e): CameraEvent => {
       const r = data?.reviews[e.id];
+      // Shadow mode follows the rule that raised the event, so a reclassification does not change it.
+      const shadow = modeOf(data?.modes ?? {}, e.type) === 'shadow';
       // A reclassified event shows as its new type everywhere; the detected type stays for the record.
       return r?.reclass && r.reclass !== e.type
-        ? { ...e, ...r, type: r.reclass, detectedType: e.type }
-        : { ...e, review: r?.review ?? 'needs_review', reason: r?.reason, mergedInto: r?.mergedInto, decidedAt: r?.decidedAt };
+        ? { ...e, ...r, type: r.reclass, detectedType: e.type, shadow }
+        : { ...e, review: r?.review ?? 'needs_review', reason: r?.reason, mergedInto: r?.mergedInto, decidedAt: r?.decidedAt, shadow };
     }),
-    [data?.events, data?.reviews],
+    [data?.events, data?.reviews, data?.modes],
   );
 
   const api = useMemo<CameraApi | null>(() => {
@@ -128,6 +133,13 @@ export function CameraProvider({ children }: { children: ReactNode }) {
         cameraApi.review(eventId, rec)
           .then(({ eventId: _id, ...saved }) => set(saved))
           .catch((err: Error) => { set(before); fail('Review not saved')(err); });
+      },
+      setRuleMode: (type, mode) => {
+        const before = data.modes[type];
+        const set = (m: RuleMode | undefined) => patchData((d) => ({ modes: { ...d.modes, [type]: m } }));
+        set(mode);
+        if (data.readOnly) return;
+        cameraApi.setRuleMode(type, mode).catch((err: Error) => { set(before); fail('Mode not saved')(err); });
       },
       saveCamera: async (c) => !previewOnly() && cameraApi.saveCamera(c)
         .then((saved) => { patchData((d) => ({ cameras: d.cameras.map((x) => (x.id === saved.id ? saved : x)) })); void reloadEvents(); return true; })

@@ -1,8 +1,12 @@
 /* Browser-side client for the camera API (app/api). Every call throws an Error with a readable message on failure. */
-import type { Camera, DetectedEvent, LiveStatus, Outage, Point, ReviewRecord, Video, Zone, ZoneKind } from './types';
+import type { RuleModes } from './rule-modes';
+import type { TrainingFilter } from './training';
+import type { Camera, DetectedEvent, EventType, Incident, IncidentStatus, LiveStatus, Outage, Point, ReviewRecord, RuleMode, Video, Zone, ZoneKind } from './types';
 
 export interface CameraData {
   cameras: Camera[]; zones: Zone[]; videos: Video[]; reviews: Record<string, ReviewRecord>;
+  /** Use cases in shadow mode (FR-C4); any not listed are live. */
+  modes: RuleModes;
   /** Events the server created by running the rules; review decisions are in `reviews`. */
   events: DetectedEvent[];
   /** Online preview: nothing is saved and uploads are off (see lib/server/camera-db.ts). */
@@ -63,6 +67,12 @@ export const cameraApi = {
     const res = await fetch(cameraApi.evidenceUrl(videoId, eventId, 'note'), { cache: 'no-store' }).catch(() => null);
     return res?.ok ? (await res.text()).trim() || null : null;
   },
+  setRuleMode: (type: EventType, mode: RuleMode) => call<{ type: EventType; mode: RuleMode }>(`/api/rules/${at(type)}`, json('PUT', { mode })),
+  incidents: () => call<Incident[]>('/api/incidents'),
+  setIncidentStatus: (id: number, status: IncidentStatus) => call<Incident>(`/api/incidents/${id}`, json('PATCH', { status })),
+  /** The reviewed events as a YOLO dataset zip (FR-D5); empty values leave a filter out. */
+  trainingExportUrl: (q: { decision: TrainingFilter; from: string; to: string }) =>
+    `/api/camera/training-export?${new URLSearchParams(Object.entries(q).filter(([, v]) => v))}`,
   /** Address of the live picture, for an <img>. */
   liveFeedUrl: (cameraId: string) => `/api/cameras/${at(cameraId)}/live/feed`,
 };

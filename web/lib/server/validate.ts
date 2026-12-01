@@ -3,8 +3,11 @@ import { CONFIRM_OPTIONS, STREAM, ZONE_LIMITS } from '../camera/constants';
 import { FRAME } from '../camera/geometry';
 import { EVENT, GEARS, REJECT_REASONS, REVIEWS, ZONE_KINDS } from '../camera/labels';
 import { parseStreamSource, sourceProblem } from '../camera/stream';
+import { INCIDENT_STATUSES } from '../camera/incidents';
+import { RULE_MODES } from '../camera/rule-modes';
+import { TRAINING_FILTERS, type TrainingFilter } from '../camera/training';
 import { SITE_RISKS } from '../camera/triage';
-import type { Camera, EventType, Gear, Point, Review, ReviewRecord, SiteRisk, ZoneKind } from '../camera/types';
+import type { Camera, EventType, Gear, IncidentStatus, Point, Review, ReviewRecord, RuleMode, SiteRisk, ZoneKind } from '../camera/types';
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 const fail = (error: string): Parsed<never> => ({ ok: false, error });
@@ -75,6 +78,30 @@ export function parseReview(body: unknown): Parsed<ReviewRecord> {
   const mergedInto = typeof body.mergedInto === 'string' && body.mergedInto ? body.mergedInto : undefined;
   if (review === 'merged' && !mergedInto) return fail('Choose the event this one duplicates.');
   return { ok: true, value: { review, reason: review === 'false_alarm' ? reason : undefined, reclass, mergedInto: review === 'merged' ? mergedInto : undefined } };
+}
+
+/** A use case's mode (FR-C4), for PUT /api/rules/[type]. */
+export function parseRuleMode(type: string, body: unknown): Parsed<{ type: EventType; mode: RuleMode }> {
+  if (!(type in EVENT)) return fail('Unknown use case.');
+  const mode = isObject(body) ? body.mode : undefined;
+  if (!RULE_MODES.includes(mode as RuleMode)) return fail(`Mode must be one of: ${RULE_MODES.join(', ')}.`);
+  return { ok: true, value: { type: type as EventType, mode: mode as RuleMode } };
+}
+
+export function parseIncidentStatus(body: unknown): Parsed<IncidentStatus> {
+  const status = isObject(body) ? body.status : undefined;
+  return INCIDENT_STATUSES.includes(status as IncidentStatus) ? { ok: true, value: status as IncidentStatus }
+    : fail(`Status must be one of: ${INCIDENT_STATUSES.join(', ')}.`);
+}
+
+/** The training export's filters (FR-D5): decision kind and an inclusive range of decision dates (YYYY-MM-DD). */
+export function parseTrainingQuery(params: URLSearchParams): Parsed<{ use: TrainingFilter; from?: string; to?: string }> {
+  const use = (params.get('decision') || 'all') as TrainingFilter;
+  if (!TRAINING_FILTERS.some(([f]) => f === use)) return fail(`Decision must be one of: ${TRAINING_FILTERS.map(([f]) => f).join(', ')}.`);
+  const day = /^\d{4}-\d{2}-\d{2}$/;
+  const from = params.get('from') || undefined, to = params.get('to') || undefined;
+  if ((from && !day.test(from)) || (to && !day.test(to))) return fail('Dates must look like 2026-12-01.');
+  return { ok: true, value: { use, from, to } };
 }
 
 /** JSON error response used by every camera route. */

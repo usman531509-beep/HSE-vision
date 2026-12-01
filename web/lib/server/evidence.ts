@@ -1,4 +1,4 @@
-/* FR-B4: asks the vision service for each event's 10–20 s clip and boxed key frame, and finds them on disk.
+/* FR-B4: asks the vision service for each event's 10–20 s clip and key frame (boxed, and unmarked), and finds them on disk.
    Server-only. Files live in <upload dir>/<video id>/events/, next to the video they are cut from. */
 import path from 'node:path';
 import { boxOf } from '../camera/geometry';
@@ -7,18 +7,19 @@ import type { Box, DetectedEvent, Video } from '../camera/types';
 import { getVideo, listEvents, UPLOAD_DIR } from './camera-db';
 import { service } from './vision';
 
-/** note: the local VLM's plain description of the key frame (FR-C1); only there when the vision service has one. */
-export type EvidenceKind = 'clip' | 'frame' | 'note';
-const EXT: Record<EvidenceKind, string> = { clip: 'mp4', frame: 'jpg', note: 'txt' };
+/** frame is boxed for people; raw is the same frame unmarked, for training data (FR-D5); note is the local VLM's
+    plain description of the key frame (FR-C1), only there when the vision service has one. */
+export type EvidenceKind = 'clip' | 'frame' | 'raw' | 'note';
+const EXT: Record<EvidenceKind, string> = { clip: 'mp4', frame: 'jpg', raw: 'raw.jpg', note: 'txt' };
 
 /** An event's evidence file name: its id, with anything outside [A-Za-z0-9_-] replaced (ids contain ':' and spaces). */
-const evidenceName = (eventId: string) => eventId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120);
+export const evidenceName = (eventId: string) => eventId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120);
 
 export const evidencePath = (videoId: string, eventId: string, kind: EvidenceKind) =>
   path.join(/*turbopackIgnore: true*/ UPLOAD_DIR, videoId, 'events', `${evidenceName(eventId)}.${EXT[kind]}`);
 
 /** What the key frame should box: the SOP finding, or the tracked person nearest the event time. */
-function boxFor(e: DetectedEvent, video: Video): Box | null {
+export function boxFor(e: DetectedEvent, video: Video): Box | null {
   if (e.box) return e.box;
   const b = video.tracks ? boxOf(video.tracks, e.trackId, e.t) : undefined;
   return b ? [Math.round(b[1]), Math.round(b[2]), Math.round(b[3]), Math.round(b[4])] : null;

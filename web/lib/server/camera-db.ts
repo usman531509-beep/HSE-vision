@@ -36,7 +36,14 @@ CREATE TABLE IF NOT EXISTS events (
   type TEXT NOT NULL, description TEXT NOT NULL, t REAL NOT NULL, frame INTEGER NOT NULL, confidence REAL NOT NULL,
   track_id INTEGER NOT NULL, zone_id TEXT, gear TEXT, box TEXT, repeats INTEGER NOT NULL DEFAULT 1
 );
-CREATE INDEX IF NOT EXISTS events_by_video ON events(video_id);`;
+CREATE INDEX IF NOT EXISTS events_by_video ON events(video_id);
+CREATE TABLE IF NOT EXISTS rule_modes (type TEXT PRIMARY KEY, mode TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS incidents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE, video_id TEXT NOT NULL, camera_id TEXT NOT NULL,
+  area TEXT NOT NULL DEFAULT '', type TEXT NOT NULL, severity TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open', occurred_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  decision_undone_at TEXT
+);`;
 
 /* Storage modes:
    - local: a database file on this server's disk. Changes and uploads are kept.
@@ -47,10 +54,10 @@ const WANT_READ_ONLY = process.env.CAMERA_STORAGE ? process.env.CAMERA_STORAGE =
 
 // One connection per server process; dev hot reloads reuse it instead of opening a new one each time.
 // Rename the key whenever the stored shape changes, or a running dev server would hand back the old object.
-const holder = globalThis as unknown as { cameraStoreV9?: { conn: DatabaseSync; readOnly: boolean } };
+const holder = globalThis as unknown as { cameraStoreV10?: { conn: DatabaseSync; readOnly: boolean } };
 
 function open(): { conn: DatabaseSync; readOnly: boolean } {
-  if (holder.cameraStoreV9) return holder.cameraStoreV9;
+  if (holder.cameraStoreV10) return holder.cameraStoreV10;
   let conn: DatabaseSync;
   let readOnly = WANT_READ_ONLY;
   try {
@@ -69,8 +76,8 @@ function open(): { conn: DatabaseSync; readOnly: boolean } {
   else upgrade(conn);
   // Events are derived data: rebuilding them on start keeps them in step after any rules-code change.
   refreshEvents(conn, {});
-  holder.cameraStoreV9 = { conn, readOnly };
-  return holder.cameraStoreV9;
+  holder.cameraStoreV10 = { conn, readOnly };
+  return holder.cameraStoreV10;
 }
 
 /** Brings a database made by an older version up to date. */
@@ -94,6 +101,8 @@ function upgrade(conn: DatabaseSync): void {
 }
 
 const db = (): DatabaseSync => open().conn;
+/** The shared connection, for the server modules that own their own tables (incidents.ts, rule-modes-db.ts). */
+export const cameraDb = db;
 
 /** True when nothing can be saved (see storage modes above). */
 export const isReadOnly = (): boolean => open().readOnly;
@@ -112,8 +121,8 @@ function seed(conn: DatabaseSync): void {
 }
 
 /* ---------- row mapping ---------- */
-type Row = Record<string, string | number | null>;
-const str = (v: Row[string]) => (v === null ? undefined : String(v));
+export type Row = Record<string, string | number | null>;
+export const str = (v: Row[string]) => (v === null ? undefined : String(v));
 
 const toCamera = (r: Row): Camera => ({
   id: String(r.id), name: String(r.name), area: String(r.area),
@@ -189,10 +198,22 @@ const toReview = (r: Row): ReviewRecord => ({
   mergedInto: str(r.merged_into), decidedAt: str(r.updated_at),
 });
 
+/** One event as stored, or undefined. */
+export function getEvent(id: string): DetectedEvent | undefined {
+  const r = db().prepare('SELECT * FROM events WHERE id = ?').get(id) as Row | undefined;
+  return r ? toEvent(r) : undefined;
+}
+
+/** Every decision, keyed by event id. */
+export function listReviews(): Record<string, ReviewRecord> {
+  const reviews: Record<string, ReviewRecord> = {};
+  for (const r of db().prepare('SELECT * FROM reviews').all() as Row[]) reviews[String(r.event_id)] = toReview(r);
+  return reviews;
+}
+
 export function listAll(): { cameras: Camera[]; zones: Zone[]; videos: Video[]; events: DetectedEvent[]; reviews: Record<string, ReviewRecord>; readOnly: boolean } {
   const conn = db();
-  const reviews: Record<string, ReviewRecord> = {};
-  for (const r of conn.prepare('SELECT * FROM reviews').all() as Row[]) reviews[String(r.event_id)] = toReview(r);
+  const reviews = listReviews();
   return {
     cameras: (conn.prepare('SELECT * FROM cameras ORDER BY sort').all() as Row[]).map(toCamera),
     zones: (conn.prepare('SELECT * FROM zones ORDER BY rowid').all() as Row[]).map(toZone),
