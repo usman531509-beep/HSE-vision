@@ -60,6 +60,9 @@ export const TOURS: Record<string, TourStep[]> = {
     { target: 'spatial-detections', title: 'Detections', body: 'Everything detected in the current view, with confidence and whether it breaks a rule.' },
     { target: 'spatial-events', title: 'Spatial events', body: 'Rules raised from positions in the model: danger-zone entry, missing safety gear, forklift proximity, people outside the walkway. Watch jumps to a camera that saw it.' },
   ],
+  sensors: [
+    HEAD('Sensor map', 'Live built-in and external sensor readings for every section of the plant. Alerts are raised when a value crosses its limit; use Test on a sensor to try it.'),
+  ],
   camera: [
     HEAD('Camera analysis', 'Recorded site video checked for people, safety gear and restricted-area entry. A person reviews every event.'),
     { target: 'cam-pick', title: 'Choose a camera', body: 'Each camera has its own rules. The video, events and steps below follow the camera you pick.' },

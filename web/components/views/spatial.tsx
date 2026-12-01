@@ -1,11 +1,14 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import { HALL_SENSORS } from '@/lib/iot/hall';
 import type { Sim, SimEvent, SimTick } from '../spatial/sim';
 import { CCTV } from '../spatial/sim';
-import { btn, Card, Chip, cx, Foot, Icon, Legend, list, meta, Num, PageHead, Panel, SEV, segBtn, segWrap, Sq } from '../ui';
+import { PointDetail, STATUS_CHIP } from '../iot/sensor-detail';
+import { btn, Card, Chip, cx, Foot, Icon, Legend, link, list, meta, Num, PageHead, Panel, SEV, segBtn, segWrap, Sq } from '../ui';
 
-const OPTIONS = [['cones', 'Camera cones'], ['zones', 'Danger zones'], ['labels', 'Labels']] as const;
+const OPTIONS = [['cones', 'Camera cones'], ['zones', 'Danger zones'], ['sensors', 'Sensors'], ['labels', 'Labels']] as const;
 type Opt = (typeof OPTIONS)[number][0];
 
 export function SpatialView() {
@@ -16,7 +19,8 @@ export function SpatialView() {
   const [cam, setCam] = useState('CAM 03');
   const [tick, setTick] = useState<SimTick | null>(null);
   const [events, setEvents] = useState<SimEvent[]>([]);
-  const [opts, setOpts] = useState<Record<Opt, boolean>>({ cones: true, zones: true, labels: true });
+  const [opts, setOpts] = useState<Record<Opt, boolean>>({ cones: true, zones: true, sensors: true, labels: true });
+  const [sensor, setSensor] = useState<string | null>(null);
   const [paused, setPaused] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -30,6 +34,7 @@ export function SpatialView() {
           onTick: (t) => setTick(t),
           onEvent: (e) => { if (alive) setEvents((p) => [e, ...p.filter((x) => x.key !== e.key)].slice(0, 40)); },
           onPickCam: (id) => setCam(id),
+          onPickSensor: (tag) => setSensor(tag),
         });
         sim.current = s;
       } catch {
@@ -40,6 +45,7 @@ export function SpatialView() {
   }, []);
 
   useEffect(() => { sim.current?.select(cam); }, [cam, tick === null]);
+  useEffect(() => { sim.current?.selectSensor(sensor); }, [sensor, tick === null]);
 
   const c = CCTV.find((x) => x.id === cam)!;
   const toggle = (k: Opt) => setOpts((o) => { const v = !o[k]; sim.current?.set(k, v); return { ...o, [k]: v }; });
@@ -88,6 +94,9 @@ export function SpatialView() {
               <span><Sq tone="low" />Safe</span>
               <span><i className="inline-block h-2.5 w-4 rounded-[2px] bg-[repeating-linear-gradient(135deg,#c8343d_0_3px,#efd3cf_3px_6px)]" />Danger zone</span>
               <span><i className="inline-block h-2.5 w-4 rounded-[2px] bg-[repeating-linear-gradient(135deg,#58a88f_0_3px,#dbe8e1_3px_6px)]" />Walkway</span>
+              <span><i className={cx('inline-block size-2.5 rounded-full', STATUS_CHIP.existing)} />Existing machine data</span>
+              <span><i className={cx('inline-block size-2.5 rounded-full', STATUS_CHIP.sometimes)} />Sometimes</span>
+              <span><i className={cx('inline-block size-2.5 rounded-full', STATUS_CHIP.new)} />New sensor</span>
             </Legend>
           </Card>
 
@@ -144,6 +153,12 @@ export function SpatialView() {
                 ) : <p className={meta}>{c.offline ? 'No feed.' : 'Nothing detected in this view right now.'}</p>}
               </div>
             </Card>
+            <HallSensorCard
+              tag={sensor}
+              onClear={() => setSensor(null)}
+              onFly={(t) => sim.current?.flyToSensor(t)}
+              hidden={!opts.sensors}
+            />
           </div>
         </div>
 
@@ -164,9 +179,35 @@ export function SpatialView() {
             )) : <p className={meta}>Waiting for the first event…</p>}
           </div>
         </Card>
-        <Foot left="Simulation for the pilot preview. Workers, vehicles and camera views are rendered from the model, not recorded footage." />
+        <Foot left="Simulation for the pilot preview. Workers, vehicles and camera views are rendered from the model, not recorded footage. Sensor alarm levels are starting points; the site HSE officer sets the real ones." />
       </Panel>
     </>
+  );
+}
+
+/** The sensor picked in the hall model, or a summary of what is placed there. */
+function HallSensorCard({ tag, onClear, onFly, hidden }: { tag: string | null; onClear: () => void; onFly: (tag: string) => void; hidden: boolean }) {
+  const s = HALL_SENSORS.find((x) => x.tag === tag);
+  const n = (st: string) => HALL_SENSORS.filter((x) => x.status === st).length;
+  return (
+    <Card
+      tour="spatial-sensor"
+      title="Sensor in the model"
+      sub={s ? `${s.zone} · ${s.machine}` : `${HALL_SENSORS.length} data points in this hall: ${n('existing')} existing, ${n('sometimes')} sometimes, ${n('new')} new`}
+      extra={s ? (
+        <span className="flex gap-1.5">
+          <button type="button" className={btn('light', 'sm')} onClick={() => onFly(s.tag)}>Fly to sensor</button>
+          <button type="button" className={btn('light', 'sm')} onClick={onClear} aria-label="Clear sensor selection"><Icon name="x" /></button>
+        </span>
+      ) : null}
+    >
+      {s ? (
+        <PointDetail p={{ tag: s.tag, where: `${s.zone} · ${s.machine}`, codes: [s.code], data: s.data, status: s.status, via: s.via, use: s.use }} />
+      ) : (
+        <p className={meta}>{hidden ? 'Turn on Sensors above the model to see them.' : 'Click a sensor chip or marker in the model to see what it measures, how it is read and which rules use it.'}</p>
+      )}
+      <Link href="/sensors" className={link}>Open the full sensor map</Link>
+    </Card>
   );
 }
 
