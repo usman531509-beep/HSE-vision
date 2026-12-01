@@ -1,5 +1,5 @@
 """Pipeline steps 1-4 for one uploaded video: normalise the clip, count frames, detect people and their
-safety gear, track them.
+safety gear, track them, and check the petrol-station SOP rules (sop.py).
 
 Writes into out_dir:  video.mp4 (1280x720, H.264, 25 fps)  poster.jpg  sprite.jpg
 Returns the tracks and gear verdicts the web app's rules engine turns into events.
@@ -20,12 +20,15 @@ from typing import Callable
 import cv2
 
 import ppe
+import sop
 
 FRAME_W, FRAME_H, FPS = 1280, 720, 25
 KEEP_EVERY = 2          # store every 2nd frame; the web player blends between samples
 MIN_SAMPLES = 8         # a track seen in fewer samples is flicker, not a person
 MIN_TRACK_CONF = 0.5    # weaker tracks are dropped
 MODEL = os.environ.get("VISION_MODEL", "yolo11s.pt")
+# SOP checks per second of video. The ensemble is six models, so it samples far less often than person tracking.
+SOP_EVERY = max(1, round(FPS / float(os.environ.get("VISION_SOP_FPS", "1"))))
 
 
 class JobError(Exception):
@@ -138,15 +141,18 @@ def count_frames(video: Path) -> int:
     return n
 
 
-def detect_and_track(video: Path, total_frames: int, progress: Progress, gear: ppe.GearVotes | None) -> list:
-    """Steps 3-4: person boxes per frame with ByteTrack IDs, plus gear finds on those people.
-    Returns [[seconds, [[id, x, y, w, h, conf], ...]], ...]."""
+def detect_and_track(video: Path, total_frames: int, progress: Progress, gear: ppe.GearVotes | None,
+                     rules: sop.Observer | None = None, sop_events: list | None = None) -> list:
+    """Steps 3-4: person boxes per frame with ByteTrack IDs, plus gear finds on those people, plus SOP events
+    (appended to sop_events). Returns [[seconds, [[id, x, y, w, h, conf], ...]], ...]."""
     # Gear is checked on kept frames only, so the boxes it is matched against are the stored ones.
     assert ppe.EVERY % KEEP_EVERY == 0
     results = _yolo().track(source=str(video), classes=[0], conf=0.35, iou=0.5, tracker="bytetrack.yaml",
                             stream=True, verbose=False, persist=False)
     raw = []
     for i, r in enumerate(results):
+        if rules and i % SOP_EVERY == 0:
+            sop_events.extend({**e, "t": round(i / FPS, 2)} for e in rules.observe(i / FPS, r.orig_img))
         if i % 25 == 0:
             progress.percent = min(99.0, 100.0 * i / total_frames)
             progress.on_change(progress)
@@ -179,6 +185,11 @@ def clean_tracks(raw: list) -> tuple[list, dict[int, int]]:
     return [[t, sorted([renumber[b[0]], *b[1:]] for b in boxes if b[0] in renumber)] for t, boxes in raw], renumber
 
 
+def sop_result(ensemble: sop.Ensemble | None, events: list) -> dict:
+    """The SOP part of a result: which rules were checked, and the events confirmed (t = seconds into the clip)."""
+    return {"checked": ensemble.checked if ensemble else [], "events": events}
+
+
 def run(source: Path, out: Path, sprite: Sprite, max_seconds: float, progress: Progress) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     seconds = normalise(source, out, sprite, max_seconds)
@@ -187,12 +198,14 @@ def run(source: Path, out: Path, sprite: Sprite, max_seconds: float, progress: P
     progress.done(2)
     gear_model = _gear_model()
     votes = ppe.GearVotes(gear_model) if gear_model else None
-    raw = detect_and_track(out / "video.mp4", total, progress, votes)
+    ensemble = sop.load()
+    sop_events: list = []
+    raw = detect_and_track(out / "video.mp4", total, progress, votes, sop.Observer(ensemble) if ensemble else None, sop_events)
     progress.done(3)
     frames, renumber = clean_tracks(raw)
     tracks = {"fps": FPS / KEEP_EVERY, "w": FRAME_W, "h": FRAME_H, "frames": frames}
     gear = {"checked": ppe.CHECKED, "sightings": votes.results(renumber)} if votes else {"checked": [], "sightings": []}
-    result = {"duration_s": round(seconds, 2), "fps": FPS, "tracks": tracks, "gear": gear}
+    result = {"duration_s": round(seconds, 2), "fps": FPS, "tracks": tracks, "gear": gear, "sop": sop_result(ensemble, sop_events)}
     (out / "result.json").write_text(json.dumps(result, separators=(",", ":")), encoding="utf-8")
     progress.done(4)
     return result

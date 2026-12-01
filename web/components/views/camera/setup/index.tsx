@@ -53,7 +53,7 @@ export function CameraSetupView() {
 function CamerasCard() {
   const { cameras, zones, videos, camId, selectCamera } = useCamera();
   return (
-    <Card tour="setup-cameras" title="Cameras" sub="Pick a camera to edit it. For now each camera uses recorded videos, not a live stream.">
+    <Card tour="setup-cameras" title="Cameras" sub="Pick a camera to edit it. Connect its live picture from a DVR/NVR channel or OBS in Camera details.">
       <Table head={['Camera', 'Area', 'Video', 'Restricted areas', 'Gear checked', 'Status', '']}>
         {cameras.map((c) => {
           const vids = videos.filter((v) => v.cameraId === c.id);

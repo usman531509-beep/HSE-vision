@@ -1,4 +1,5 @@
 import { cameraUsage, countCameras, deleteCamera, getCamera, updateCamera } from '@/lib/server/camera-db';
+import { maskStreamUrl, unmaskStreamUrl } from '@/lib/camera/stream';
 import { syncStream } from '@/lib/server/live';
 import { parseCamera, problem, readJson } from '@/lib/server/validate';
 import { handler } from '@/lib/server/route';
@@ -7,13 +8,17 @@ import { handler } from '@/lib/server/route';
     if the analysis service cannot be told, the camera is still saved and the Live view shows why it is not running. */
 export const PUT = handler(async (request: Request, ctx: RouteContext<'/api/cameras/[id]'>) => {
   const { id } = await ctx.params;
-  const parsed = parseCamera(id, await readJson(request));
-  if (!parsed.ok) return problem(400, parsed.error);
   const before = getCamera(id);
+  if (!before) return problem(404, `Camera ${id} does not exist.`);
+  const body = await readJson(request);
+  // The browser only ever sees a masked password; a mask sent back means "keep the saved one".
+  const url = typeof body === 'object' && body !== null ? (body as { streamUrl?: unknown }).streamUrl : undefined;
+  const parsed = parseCamera(id, { ...(body as object), streamUrl: typeof url === 'string' ? unmaskStreamUrl(url.trim(), before.streamUrl) : url });
+  if (!parsed.ok) return problem(400, parsed.error);
   const saved = updateCamera(parsed.value);
   if (!saved) return problem(404, `Camera ${id} does not exist.`);
-  if (before?.streamUrl !== saved.streamUrl) await syncStream(saved, new URL(request.url).origin);
-  return Response.json(saved);
+  if (before.streamUrl !== saved.streamUrl) await syncStream(saved, new URL(request.url).origin);
+  return Response.json({ ...saved, streamUrl: maskStreamUrl(saved.streamUrl) });
 }, { write: true });
 
 /** Deletes an empty camera. Refused while it still has videos or restricted areas, or if it is the last camera. */

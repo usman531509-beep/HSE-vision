@@ -44,10 +44,7 @@ export const TOURS: Record<string, TourStep[]> = {
   ],
   cameras: [
     HEAD('Cameras', 'Two tabs: a Live wall of every camera now, and Recorded analysis for uploaded clips.'),
-    { target: 'camera', title: 'Camera wall', body: 'Every camera as a live tile, with detection boxes for what each one sees. Red breaks a rule, amber is a warning, green is fine.' },
-    { target: 'plan', title: 'Floor plan', body: 'Each zone coloured by its risk level, with the number of people in it now.' },
-    { target: 'sensors', title: 'Sensors', body: 'Power, compressed air, temperature, gas and vibration, with the last 12 readings as a trend.' },
-    { target: 'machines', title: 'Machines', body: 'State of every machine: running, stopped, idle or locked out.' },
+    { target: 'camera', title: 'Camera wall', body: 'Every connected camera live, with detection boxes. Beside each picture: what the models found on the last check and where each station SOP rule stands.' },
   ],
   spatial: [
     HEAD('Spatial view', 'A live 3D model of the hall. People and vehicles seen by the cameras are placed on the floor and checked against the rules.'),

@@ -1,5 +1,5 @@
-"""HSE vision service: runs person and safety-gear detection and tracking for the web app, on uploaded videos
-(/jobs) and on live camera streams (/streams).
+"""HSE vision service: runs person and safety-gear detection and tracking, and petrol-station SOP checks, for the
+web app, on uploaded videos (/jobs) and on live camera streams (/streams).
 
 Run:  uvicorn app:app --host 127.0.0.1 --port 8001
 The web app (web/lib/server/analysis.ts and live.ts) starts jobs and streams here and reads their progress.
@@ -100,7 +100,8 @@ threading.Thread(target=_worker, daemon=True, name="vision-worker").start()
 
 @app.get("/health")
 def health() -> dict:
-    return {"ok": True, "model": pipeline.MODEL, "gear_model": pipeline.ppe.MODEL_PATH.is_file(), "queued": work.qsize()}
+    return {"ok": True, "model": pipeline.MODEL, "gear_model": pipeline.ppe.MODEL_PATH.is_file(),
+            "sop_models": sorted(n for n in pipeline.sop.MODELS if (pipeline.sop.MODEL_DIR / f"{n}.onnx").is_file()), "queued": work.qsize()}
 
 
 @app.post("/jobs", status_code=202)
@@ -180,10 +181,10 @@ def live_view(camera_id: str) -> StreamingResponse:
     def frames():
         last = None
         while streams.get(camera_id) is stream and stream.status.state != "stopped":
-            jpg = stream.latest_jpeg
-            if jpg is not None and jpg is not last:
-                last = jpg
-                yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpg + b"\r\n"
-            time.sleep(1 / live.LIVE_FPS)
+            frame = stream.view_frame()
+            if frame is not None and frame is not last:   # a new camera frame; an unchanged one is not sent again
+                last = frame
+                yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + stream.view_jpeg(frame) + b"\r\n"
+            time.sleep(1 / live.VIEW_FPS)
 
     return StreamingResponse(frames(), media_type="multipart/x-mixed-replace; boundary=frame")

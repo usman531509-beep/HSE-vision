@@ -2,6 +2,7 @@
 import { CONFIRM_OPTIONS, STREAM, ZONE_LIMITS } from '../camera/constants';
 import { FRAME } from '../camera/geometry';
 import { GEARS } from '../camera/labels';
+import { parseStreamSource, sourceProblem } from '../camera/stream';
 import type { Camera, Gear, Point, Review } from '../camera/types';
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -27,7 +28,12 @@ export function parseCamera(id: string, body: unknown): Parsed<Camera> {
 export function parseStreamUrl(raw: unknown): Parsed<string> {
   const url = typeof raw === 'string' ? raw.trim() : '';
   if (!url) return { ok: true, value: '' };
-  return url.length <= STREAM.maxLength && STREAM.pattern.test(url) ? { ok: true, value: url } : fail(STREAM.problem);
+  if (url.length > STREAM.maxLength || !STREAM.pattern.test(url)) return fail(STREAM.problem);
+  // Only the two supported sources; anything else (a typed address, a webcam) is refused.
+  const source = parseStreamSource(url);
+  if (source.kind === 'none') return fail(STREAM.problem);
+  const missing = sourceProblem(source);
+  return missing ? fail(missing) : { ok: true, value: url };
 }
 
 export function parseZoneName(body: unknown): Parsed<string> {

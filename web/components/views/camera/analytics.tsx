@@ -1,6 +1,6 @@
 'use client';
 
-import { EVENT, PROCESSING, REVIEW } from '@/lib/camera/labels';
+import { EVENT, isSop, PROCESSING, REVIEW, SOP_GROUP } from '@/lib/camera/labels';
 import type { CameraEvent } from '@/lib/camera/types';
 import { useCamera } from '../../camera/state';
 import { Card, Cells, Chip, Legend, meta, Num, Sq, Table } from '../../ui';
@@ -12,7 +12,7 @@ export function ByCameraCard() {
   const { cameras, videos, events, camId, selectCamera } = useCamera();
   return (
     <Card tour="cam-analytics" title="By camera" sub="Every video analysed in this preview">
-      <Table head={['Camera', 'Videos', 'People tracked', EVENT.restricted_zone_entry.short, EVENT.possible_missing_ppe.short, 'To review']}>
+      <Table head={['Camera', 'Videos', 'People tracked', EVENT.restricted_zone_entry.short, EVENT.possible_missing_ppe.short, SOP_GROUP, 'To review']}>
         {cameras.map((c) => {
           const vids = videos.filter((v) => v.cameraId === c.id);
           const done = vids.filter((v) => v.status === 'completed');
@@ -31,6 +31,7 @@ export function ByCameraCard() {
               <td>{done.length ? people : '–'}</td>
               <td>{done.length ? count(ev, (e) => e.type === 'restricted_zone_entry' && e.review !== 'false_alarm') : '–'}</td>
               <td>{done.length ? count(ev, (e) => e.type === 'possible_missing_ppe' && e.review !== 'false_alarm') : '–'}</td>
+              <td>{done.length ? count(ev, (e) => isSop(e.type) && e.review !== 'false_alarm') : '–'}</td>
               <td>
                 {!vids.length ? <Chip tone="off">No video</Chip>
                   : busy ? <Chip tone={PROCESSING[busy.status].tone}>{PROCESSING[busy.status].label}</Chip>

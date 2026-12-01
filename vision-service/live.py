@@ -2,7 +2,8 @@
 
 For each camera: a reader thread keeps only the newest frame (so analysis never falls behind the camera), and an
 analysis thread checks LIVE_FPS frames a second for people, tracks them, checks gear once a second and keeps an
-annotated picture for the live view. Every SEGMENT_S seconds the frames so far become a clip in the same shape as
+annotated picture for the live view. A third thread checks the petrol-station SOP rules (sop.py) on the newest
+frame about once a second. Every SEGMENT_S seconds the frames so far become a clip in the same shape as
 an analysed upload (video.mp4, poster, sprite, result.json), and the web app is called back to import it.
 """
 from __future__ import annotations
@@ -22,67 +23,138 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import cv2
+import numpy as np
 
 import pipeline
 import ppe
+import sop
 
 log = logging.getLogger("vision")
 
+TORCH_THREADS = max(1, (os.cpu_count() or 4) // 4)   # per process; leaves cores for decoding and the SOP models
 LIVE_FPS = 3            # frames analysed per second; a laptop CPU keeps up with one camera at this rate
 GEAR_EVERY = LIVE_FPS   # gear once a second
+VIEW_FPS = 10           # live picture frames a second: drawn from the newest camera frame, not the analysis rate
+SOP_FPS = float(os.environ.get("VISION_SOP_LIVE_FPS", "1"))   # SOP checks a second; six models, so a laptop CPU reaches about 1
 SEGMENT_S = float(os.environ.get("VISION_SEGMENT_SECONDS", "30"))
 STALL_S = 10            # no new frame for this long means the camera stopped sending
 RETRY_S = 5
-OPEN_TIMEOUT_MS = 8000
-URL_PATTERN = re.compile(r"^(rtsps?|https?)://\S+$|^\d$")
+OPEN_TIMEOUT_S = 10
+# RTSP only: a DVR/NVR channel, or OBS re-served by MediaMTX (README, "Connecting cameras"). Keep in step with STREAM in
+# web/lib/camera/constants.ts.
+URL_PATTERN = re.compile(r"^rtsp://\S+$")
+BAD_ADDRESS = "Use an rtsp:// address: a DVR/NVR channel, or OBS through MediaMTX."
+CONNECT_FAILED = ("Could not connect to the camera. Check the address, the user name and password in it, "
+                  "and that the camera is on the same network as the analysis service.")
 
 
 class StreamError(Exception):
     """A problem with the camera connection, worded for the person setting the camera up."""
 
 
-def open_capture(url: str) -> cv2.VideoCapture:
-    """Opens a stream address, or a webcam when the address is a single digit (0 = the first webcam)."""
+def _input_args(url: str) -> list[str]:
+    # RTSP over TCP: over UDP, lost packets corrupt the picture.
+    return ["-rtsp_transport", "tcp", "-i", url]
+
+
+# Low latency: no input buffering, and only VIEW_FPS frames a second come out (the camera may send 25 or 30), so this
+# service has less to read. If frames are not read fast enough, ffmpeg stops reading the camera and the TCP stream
+# queues up: the picture then runs minutes behind (seen with four 1080p cameras on a laptop).
+_LOW_DELAY = ["-fflags", "nobuffer", "-flags", "low_delay"]
+
+
+class _FFmpegCapture:
+    """Reads a stream through its own ffmpeg process, already fitted to FRAME_W x FRAME_H.
+    Decoding runs outside this service: OpenCV's in-process FFmpeg crashed the whole service (segfault, bus error) on
+    H.265 camera streams. Now a decoder failure ends only that camera's ffmpeg, and the stream reconnects."""
+
+    def __init__(self, url: str) -> None:
+        w, h = pipeline.FRAME_W, pipeline.FRAME_H
+        fit = f"fps={VIEW_FPS},scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"
+        self.size = w * h * 3
+        self.shape = (h, w, 3)
+        self.proc = subprocess.Popen(
+            ["ffmpeg", "-v", "error", "-nostdin", *_LOW_DELAY, *_input_args(url), "-an", "-vf", fit, "-pix_fmt", "bgr24", "-f", "rawvideo", "-"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0,
+        )
+
+    def read(self):
+        frame = np.empty(self.shape, np.uint8)   # read straight into the array: no copies of a 2.7 MB frame
+        view, got = memoryview(frame).cast("B"), 0
+        while got < self.size:
+            n = self.proc.stdout.readinto(view[got:])
+            if not n:
+                return False, None
+            got += n
+        return True, frame
+
+    def release(self) -> None:
+        self.proc.kill()
+        self.proc.wait()
+
+
+class _Prefetched:
+    """A capture whose first frame was already read (to prove the connection works)."""
+
+    def __init__(self, cap, first) -> None:
+        self.cap, self.first = cap, first
+
+    def read(self):
+        if self.first is not None:
+            frame, self.first = self.first, None
+            return True, frame
+        return self.cap.read()
+
+    def release(self) -> None:
+        self.cap.release()
+
+
+def open_capture(url: str):
+    """Opens a stream address and waits for the first picture. Raises StreamError when there is none within
+    OPEN_TIMEOUT_S."""
     if not URL_PATTERN.match(url):
-        raise StreamError("Use an address starting with rtsp:// or http://, or a webcam number such as 0.")
-    if url.isdigit():
-        cap = cv2.VideoCapture(int(url))
-    else:
-        cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG,
-                               [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, OPEN_TIMEOUT_MS, cv2.CAP_PROP_READ_TIMEOUT_MSEC, OPEN_TIMEOUT_MS])
-    if not cap.isOpened():
+        raise StreamError(BAD_ADDRESS)
+    if not shutil.which("ffmpeg"):
+        raise StreamError("ffmpeg is not installed on the analysis server.")
+    cap = _FFmpegCapture(url)
+    got: list = []
+    reader = threading.Thread(target=lambda: got.append(cap.read()), daemon=True)
+    reader.start()
+    reader.join(OPEN_TIMEOUT_S)
+    if not got or not got[0][0]:
         cap.release()
-        raise StreamError("Could not connect to the camera. Check the address, the user name and password in it, "
-                          "and that the camera is on the same network as the analysis service.")
-    return cap
+        raise StreamError(CONNECT_FAILED)
+    return _Prefetched(cap, got[0][1])
 
 
 def test(url: str) -> dict:
-    """Connects once and reads one frame, for the "Test connection" button."""
-    cap = open_capture(url)
+    """Asks the stream for its picture size, for the "Test connection" button."""
+    if not URL_PATTERN.match(url):
+        raise StreamError(BAD_ADDRESS)
+    probe = ["ffprobe", "-v", "error", "-rtsp_transport", "tcp", url, "-select_streams", "v:0",
+             "-show_entries", "stream=width,height", "-of", "csv=p=0"]
     try:
-        ok, frame = cap.read()
-        if not ok:
-            raise StreamError("Connected, but the camera sent no picture. Check the stream address.")
-        h, w = frame.shape[:2]
-        return {"ok": True, "width": w, "height": h}
-    finally:
-        cap.release()
+        out = subprocess.run(probe, capture_output=True, text=True, timeout=OPEN_TIMEOUT_S).stdout.strip()
+        w, h = (int(v) for v in out.splitlines()[0].split(",")[:2])
+    except (subprocess.TimeoutExpired, ValueError, IndexError, FileNotFoundError):
+        raise StreamError(CONNECT_FAILED) from None
+    return {"ok": True, "width": w, "height": h}
 
 
-def _annotate(frame, boxes: list) -> bytes:
-    """The live-view picture: frame with person boxes, as JPEG."""
+def _annotate(frame, boxes: list, sop_dets: list) -> bytes:
+    """The live-view picture: frame with person boxes and the latest SOP finds, as JPEG."""
     view = frame.copy()
+    sop.draw(view, sop_dets)
     for tid, x, y, w, h, _ in boxes:
         cv2.rectangle(view, (x, y), (x + w, y + h), (119, 200, 53), 2)
         cv2.putText(view, f"person {tid}", (x + 3, y + 16) if y < 20 else (x, y - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (119, 200, 53), 1, cv2.LINE_AA)
-    return cv2.imencode(".jpg", view, [cv2.IMWRITE_JPEG_QUALITY, 75])[1].tobytes()
+    return cv2.imencode(".jpg", view, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
 
 
 class _Segment:
     """Frames and detections for one clip, written to disk as they arrive."""
 
-    def __init__(self, out_root: Path, gear_model) -> None:
+    def __init__(self, out_root: Path, gear_model, sop_checked: list[str]) -> None:
         self.video_id = f"live-{uuid.uuid4().hex[:8]}"
         self.dir = out_root / self.video_id
         self.dir.mkdir(parents=True, exist_ok=True)
@@ -90,6 +162,8 @@ class _Segment:
         self.wall_start = time.monotonic()
         self.raw: list = []
         self.votes = ppe.GearVotes(gear_model) if gear_model else None
+        self.sop_checked = sop_checked
+        self.sop_events: list[dict] = []
         # The clip is stored at the usual 25 fps, timed by the real clock: each analysed frame is repeated until the
         # next one arrives. So it plays at true speed however many frames a second this machine manages.
         self.written = 0
@@ -122,15 +196,20 @@ class _Segment:
         self.raw.append([round(t, 2), boxes])
         self.last = frame.tobytes()
 
+    def add_sop(self, events: list[dict], at: float) -> None:
+        """SOP events found on the frame taken at monotonic time `at` (a check takes a while, so not "now")."""
+        t = round(max(0.0, at - self.wall_start), 2)
+        self.sop_events.extend({**e, "t": t} for e in events)
+
     def finish(self, sprite: pipeline.Sprite) -> dict | None:
-        """Closes the clip. Returns its result, or None (and removes it) when nobody was seen."""
+        """Closes the clip. Returns its result, or None (and removes it) when nobody was seen and no SOP rule was broken."""
         seconds = self.seconds
         self._fill_to(seconds)
         self.encoder.stdin.close()
         if self.encoder.wait() != 0:
             raise RuntimeError(f"clip encoding failed: {self.encoder.stderr.read().decode()[:300]}")
         frames, renumber = pipeline.clean_tracks(self.raw)
-        if not renumber:
+        if not renumber and not self.sop_events:
             shutil.rmtree(self.dir, ignore_errors=True)
             return None
         pipeline.thumbnails(self.dir / "video.mp4", self.dir, sprite, seconds)
@@ -139,6 +218,7 @@ class _Segment:
             # Samples per second actually achieved; the rules use it to turn confirmation time into samples.
             "tracks": {"fps": round(len(self.raw) / seconds, 2), "w": pipeline.FRAME_W, "h": pipeline.FRAME_H, "frames": frames},
             "gear": {"checked": ppe.CHECKED, "sightings": self.votes.results(renumber)} if self.votes else {"checked": [], "sightings": []},
+            "sop": {"checked": self.sop_checked, "events": self.sop_events},
         }
         (self.dir / "result.json").write_text(json.dumps(result, separators=(",", ":")), encoding="utf-8")
         return result
@@ -169,6 +249,7 @@ class Status:
     fps: float = 0.0                    # frames actually analysed per second; below LIVE_FPS means the machine is too slow
     clips_sent: int = 0
     last_clip_at: str | None = None
+    sop: dict | None = None             # the last SOP check (sop.Observer.snapshot), for the live view's side panel
 
 
 class Stream:
@@ -177,10 +258,13 @@ class Stream:
     def __init__(self, cfg: StreamConfig) -> None:
         self.cfg = cfg
         self.status = Status()
-        self.latest_jpeg: bytes | None = None
+        self._boxes: list = []                     # person boxes from the latest analysed frame
+        self._observer: sop.Observer | None = None  # its .latest holds the latest SOP finds
         self._stop = threading.Event()
         self._frame = None
         self._frame_at = 0.0
+        self._segment: _Segment | None = None
+        self._segment_lock = threading.Lock()   # the SOP thread adds events to the clip the analysis thread may be closing
         self._thread = threading.Thread(target=self._run, daemon=True, name=f"live-{cfg.camera_id}")
 
     def start(self) -> None:
@@ -200,10 +284,10 @@ class Stream:
             except Exception:
                 log.exception("stream %s crashed", self.cfg.camera_id)
                 self.status.state, self.status.error = "error", "Live analysis failed on the server. Check the vision service log."
-            self.status.people = 0
+            self.status.people, self.status.sop = 0, None
             self._stop.wait(RETRY_S)
 
-    def _read(self, cap: cv2.VideoCapture, done: threading.Event) -> None:
+    def _read(self, cap, done: threading.Event) -> None:
         """Keeps only the newest frame, so analysis always looks at "now"."""
         while not done.is_set():
             ok, frame = cap.read()
@@ -212,18 +296,54 @@ class Stream:
                 return
             self._frame, self._frame_at = frame, time.monotonic()
 
+    def view_frame(self):
+        """The newest camera frame, or None when not live. The live picture is drawn from it at VIEW_FPS so it moves
+        smoothly even when the models manage a check only every second or two (the boxes then trail a little)."""
+        return self._frame if self.status.state == "live" else None
+
+    def view_jpeg(self, frame) -> bytes:
+        observer = self._observer
+        return _annotate(pipeline.letterbox(frame), self._boxes, observer.latest if observer else [])
+
+    def _check_sop(self, observer: sop.Observer, done: threading.Event) -> None:
+        """SOP rules on the newest frame, about SOP_FPS times a second, timed by the real clock."""
+        while not done.is_set() and not self._stop.is_set():
+            tick = time.monotonic()
+            frame = self._frame
+            if frame is not None:
+                try:
+                    events = observer.observe(tick, pipeline.letterbox(frame))
+                except Exception:
+                    log.exception("stream %s: SOP check failed", self.cfg.camera_id)
+                    events = []
+                self.status.sop = observer.snapshot()
+                with self._segment_lock:
+                    if self._segment is not None and events:
+                        self._segment.add_sop(events, tick)
+            self._stop.wait(max(0.05, 1 / SOP_FPS - (time.monotonic() - tick)))
+
     def _session(self) -> None:
         self.status.state, self.status.error = "connecting", None
         self._frame = None
         cap = open_capture(self.cfg.url)
         done = threading.Event()
         threading.Thread(target=self._read, args=(cap, done), daemon=True).start()
+        import torch
         from ultralytics import YOLO
 
+        torch.set_num_threads(TORCH_THREADS)
         person = YOLO(pipeline.MODEL)  # one per stream: the tracker keeps state inside the model
         gear = ppe.load()
+        ensemble = sop.load()
+        observer = sop.Observer(ensemble) if ensemble else None
+        checked = ensemble.checked if ensemble else []
         sprite = pipeline.Sprite(**self.cfg.sprite)
-        segment = _Segment(Path(self.cfg.out_root), gear)
+        segment = _Segment(Path(self.cfg.out_root), gear, checked)
+        with self._segment_lock:
+            self._segment = segment
+        self._observer = observer
+        if observer:
+            threading.Thread(target=self._check_sop, args=(observer, done), daemon=True).start()
         self._frame_at = time.monotonic()
         try:
             while not self._stop.is_set():
@@ -241,16 +361,21 @@ class Stream:
                     for (x1, y1, x2, y2), tid, c in zip(r.boxes.xyxy.tolist(), r.boxes.id.int().tolist(), r.boxes.conf.tolist()):
                         boxes.append([tid, round(x1), round(y1), round(x2 - x1), round(y2 - y1), round(c, 2)])
                 segment.add(frame, boxes)
-                self.latest_jpeg = _annotate(frame, boxes)
+                self._boxes = boxes
                 self.status.state, self.status.people = "live", len(boxes)
                 if segment.seconds >= SEGMENT_S:
                     self.status.fps = round(len(segment.raw) / max(0.001, time.monotonic() - segment.wall_start), 1)
-                    self._send(segment, sprite)
-                    segment = _Segment(Path(self.cfg.out_root), gear)
+                    with self._segment_lock:
+                        finished, segment = segment, _Segment(Path(self.cfg.out_root), gear, checked)
+                        self._segment = segment
+                    self._send(finished, sprite)
                 self._stop.wait(max(0.0, 1 / LIVE_FPS - (time.monotonic() - tick)))
         finally:
             done.set()
             cap.release()
+            with self._segment_lock:
+                self._segment = None
+            self._boxes, self._observer = [], None
             segment.discard()
 
     def _send(self, segment: _Segment, sprite: pipeline.Sprite) -> None:
