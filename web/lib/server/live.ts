@@ -6,6 +6,7 @@ import { SPRITE } from '../camera/constants';
 import type { Camera, GearCheck, LiveRule, LiveSop, LiveStatus, SopCheck, SopRule, Tracks } from '../camera/types';
 import { assetUrl, uploadDir } from './analysis';
 import { countEvents, deleteVideo, getVideo, insertVideo, updateVideo, UPLOAD_DIR } from './camera-db';
+import { requestEvidence } from './evidence';
 import { appUrl, service, SERVICE_DOWN, SERVICE_URL, serviceError } from './vision';
 
 const OFF: LiveStatus = { state: 'off', error: null, people: 0, fps: 0, clipsSent: 0, lastClipAt: null, sop: null };
@@ -115,7 +116,10 @@ export async function importClip(cameraId: string, clipId: string): Promise<'kep
     status: 'completed', durationS: result.duration_s, fps: result.fps, tracks: result.tracks, gear: result.gear, sop: result.sop,
     src: assetUrl(clipId, 'video'), poster: assetUrl(clipId, 'poster'), sprite: assetUrl(clipId, 'sprite'),
   });
-  if (countEvents(clipId) > 0) return 'kept';
+  if (countEvents(clipId) > 0) {
+    void requestEvidence(clipId);   // clips and key frames for its events (FR-B4)
+    return 'kept';
+  }
   deleteVideo(clipId);
   await rm(dir, { recursive: true, force: true });
   return 'dropped';

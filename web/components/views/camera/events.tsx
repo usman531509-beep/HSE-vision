@@ -7,7 +7,7 @@ import { fmtTime } from '@/lib/camera/geometry';
 import type { Camera, CameraEvent, EventType, Review, Video } from '@/lib/camera/types';
 import { useCamera } from '../../camera/state';
 import { btn, Card, Chip, cx, Filters, KV, link, meta, rowBase, rowBtn } from '../../ui';
-import { Evidence } from './evidence';
+import { EventEvidence } from './event-evidence';
 
 type Filter = 'all' | 'review' | 'sop' | EventType;
 const FILTERS: [Filter, string][] = [
@@ -88,8 +88,8 @@ function Detail({ event, video }: { event: CameraEvent; video: Video }) {
     : event.zoneId ? `Stay out of ${zones.find((z) => z.id === event.zoneId)?.name ?? 'restricted area'}`
     : event.gear ? `${GEAR_LABEL[event.gear]} required` : '–';
   return (
-    <div className="mb-2 grid grid-cols-[minmax(0,150px)_minmax(0,1fr)] gap-4 rounded-md bg-sunk px-3 pt-1 pb-3.5 max-compact:grid-cols-1">
-      <Evidence event={event} video={video} />
+    <div className="mb-2 grid grid-cols-[minmax(0,260px)_minmax(0,1fr)] gap-4 rounded-md bg-sunk px-3 pt-3 pb-3.5 max-compact:grid-cols-1">
+      <EventEvidence key={event.id} event={event} video={video} />
       <div>
         <KV k="Evidence frame" v={`#${event.frame} · ${fmtTime(event.t)}`} />
         <KV k="Rule" v={rule} />

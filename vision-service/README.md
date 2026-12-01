@@ -97,6 +97,9 @@ analyse that stream:
   **keeps it only if it produced events**: those clips are the evidence. Quiet clips are deleted, so disk use stays
   small.
 - Clips are timed by the real clock, so they play at true speed however many frames a second the machine manages.
+- **Event evidence (FR-B4):** for each event the web app asks `POST /evidence` for a clip from 10 s before to 10 s
+  after it and a key frame with the finding boxed (`evidence.py`). They are cut from the stored clip or upload, so a
+  clip is 10 to 20 s, and written to `<video dir>/events/`.
 - Running streams are saved to `streams.json` and restart with the service; a lost connection is retried every 5 s.
   The file holds DVR passwords, so it is git-ignored. Keep it on the analysis machine only. The web app never sends
   the password to a browser.

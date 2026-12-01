@@ -20,6 +20,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+import evidence
 import live
 import pipeline
 
@@ -123,6 +124,46 @@ def status(video_id: str) -> JobOut:
     if job is None:
         raise HTTPException(404, "No such job. The service may have restarted.")
     return job
+
+
+# ---------- event evidence (FR-B4) ----------
+class EvidenceItem(BaseModel):
+    name: str = Field(pattern=r"^[A-Za-z0-9_-]{1,120}$")
+    t: float = Field(ge=0)
+    box: list[int] | None = Field(default=None, min_length=4, max_length=4)
+    label: str = Field(default="", max_length=80)
+
+
+class EvidenceIn(BaseModel):
+    video_dir: str
+    items: list[EvidenceItem] = Field(max_length=200)
+
+
+evidence_work: "queue.Queue[EvidenceIn]" = queue.Queue()
+
+
+def _evidence_worker() -> None:
+    # One at a time, after the request has returned: cutting clips must not hold up the web app or each other.
+    while True:
+        job = evidence_work.get()
+        try:
+            evidence.make(Path(job.video_dir), [i.model_dump() for i in job.items])
+        except Exception:
+            log.exception("evidence for %s crashed", job.video_dir)
+        finally:
+            evidence_work.task_done()
+
+
+threading.Thread(target=_evidence_worker, daemon=True, name="evidence-worker").start()
+
+
+@app.post("/evidence", status_code=202)
+def make_evidence(body: EvidenceIn) -> dict:
+    """Queues a clip and key frame per event; they appear in <video_dir>/events/ when done."""
+    if not (Path(body.video_dir) / "video.mp4").is_file():
+        raise HTTPException(400, "That video has no stored file.")
+    evidence_work.put(body)
+    return {"queued": len(body.items)}
 
 
 # ---------- live streams ----------

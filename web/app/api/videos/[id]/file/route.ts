@@ -3,7 +3,8 @@ import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { uploadDir } from '@/lib/server/analysis';
-import { getVideo } from '@/lib/server/camera-db';
+import { getVideo, listEvents } from '@/lib/server/camera-db';
+import { evidencePath, requestEvidence } from '@/lib/server/evidence';
 import { problem } from '@/lib/server/validate';
 import { handler } from '@/lib/server/route';
 
@@ -13,22 +14,38 @@ const FILES = {
   poster: ['poster.jpg', 'image/jpeg'],
   sprite: ['sprite.jpg', 'image/jpeg'],
 } as const;
-type Kind = keyof typeof FILES;
+/** An event's evidence (FR-B4), asked for with &event=<event id>. */
+const EVIDENCE = { 'event-clip': ['clip', 'video/mp4'], 'event-frame': ['frame', 'image/jpeg'] } as const;
+type Kind = keyof typeof FILES | keyof typeof EVIDENCE;
 
-/** Serves an analysed upload. Video supports Range requests, which the browser needs to seek. */
+/** Serves an analysed upload or an event's evidence. Video supports Range requests, which the browser needs to seek. */
 export const GET = handler(async (request: Request, ctx: RouteContext<'/api/videos/[id]/file'>) => {
   const { id } = await ctx.params;
-  const kind = new URL(request.url).searchParams.get('kind') as Kind | null;
-  if (!kind || !(kind in FILES)) return problem(400, 'Ask for kind=video, poster or sprite.');
+  const params = new URL(request.url).searchParams;
+  const kind = params.get('kind') as Kind | null;
+  if (!kind || !(kind in FILES || kind in EVIDENCE)) return problem(400, 'Ask for kind=video, poster, sprite, event-clip or event-frame.');
   if (!getVideo(id)) return problem(404, 'That video does not exist.');
 
-  const [name, type] = FILES[kind];
-  // Uploads are created at runtime, not part of the source; tell the bundler not to trace this path.
-  const file = path.join(/*turbopackIgnore: true*/ uploadDir(id), name);
+  let file: string;
+  let type: string;
+  if (kind in EVIDENCE) {
+    const eventId = params.get('event') ?? '';
+    if (!listEvents().some((e) => e.id === eventId && e.videoId === id)) return problem(404, 'That event does not exist.');
+    const [what, mime] = EVIDENCE[kind as keyof typeof EVIDENCE];
+    file = evidencePath(id, eventId, what);
+    type = mime;
+  } else {
+    const [name, mime] = FILES[kind as keyof typeof FILES];
+    // Uploads are created at runtime, not part of the source; tell the bundler not to trace this path.
+    file = path.join(/*turbopackIgnore: true*/ uploadDir(id), name);
+    type = mime;
+  }
   let size: number;
   try {
     size = (await stat(file)).size;
   } catch {
+    // Evidence is made on request: ask now (events made before evidence existed, or after a rule change).
+    if (kind in EVIDENCE) void requestEvidence(id);
     return problem(404, 'That file is not ready yet.');
   }
 

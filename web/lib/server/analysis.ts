@@ -4,6 +4,7 @@ import path from 'node:path';
 import { SERVICE_STEPS, SPRITE, UPLOAD } from '../camera/constants';
 import type { GearCheck, SopCheck, Tracks, Video } from '../camera/types';
 import { getVideo, updateVideo, UPLOAD_DIR } from './camera-db';
+import { requestEvidence } from './evidence';
 import { appUrl, service, SERVICE_DOWN } from './vision';
 const JOB_LOST = 'Analysis stopped because the analysis service restarted. Upload the video again.';
 
@@ -55,7 +56,7 @@ export async function syncAnalysis(videoId: string): Promise<Video | undefined> 
 
   if (job.state === 'failed') return updateVideo(videoId, { status: 'failed', error: job.error ?? 'Analysis failed.' });
   if (job.state !== 'done' || !job.result) return updateVideo(videoId, { status: 'processing', progress: Math.min(job.step, SERVICE_STEPS) });
-  return updateVideo(videoId, {
+  const done = updateVideo(videoId, {
     status: 'completed',
     progress: SERVICE_STEPS,
     durationS: job.result.duration_s,
@@ -67,4 +68,6 @@ export async function syncAnalysis(videoId: string): Promise<Video | undefined> 
     poster: assetUrl(videoId, 'poster'),
     sprite: assetUrl(videoId, 'sprite'),
   });
+  void requestEvidence(videoId);   // clips and key frames for its events (FR-B4), made in the background
+  return done;
 }

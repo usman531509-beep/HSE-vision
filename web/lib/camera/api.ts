@@ -55,6 +55,8 @@ export const cameraApi = {
   status: (id: string) => call<Video>(`/api/videos/${at(id)}/status`),
   testStream: (url: string, cameraId: string) => call<{ width: number; height: number }>('/api/streams/test', json('POST', { url, cameraId })),
   liveStatus: (cameraId: string) => call<LiveStatus>(`/api/cameras/${at(cameraId)}/live`),
+  /** An event's key frame (boxed) or 10–20 s clip (FR-B4). 404 until the vision service has made it. */
+  evidenceUrl: (videoId: string, eventId: string, kind: 'frame' | 'clip') => `/api/videos/${at(videoId)}/file?kind=event-${kind}&event=${at(eventId)}`,
   /** Address of the live picture, for an <img>. */
   liveFeedUrl: (cameraId: string) => `/api/cameras/${at(cameraId)}/live/feed`,
 };
