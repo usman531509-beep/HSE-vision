@@ -3,7 +3,7 @@ import { createZone, getCamera } from '@/lib/server/camera-db';
 import { parseZone, problem, readJson } from '@/lib/server/validate';
 import { handler } from '@/lib/server/route';
 
-/** Saves a restricted area drawn on this camera's picture. */
+/** Saves an area drawn on this camera's picture. */
 export const POST = handler(async (request: Request, ctx: RouteContext<'/api/cameras/[id]/zones'>) => {
   const { id } = await ctx.params;
   if (!getCamera(id)) return problem(404, `Camera ${id} does not exist.`);

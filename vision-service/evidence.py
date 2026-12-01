@@ -3,6 +3,7 @@
 Cut from the video already stored for the upload or live clip, so it is at most the length of that video: a live
 clip is 30 s, so an event clip is always 10 to 20 s even when the event is near the clip's start or end.
 Writes <video dir>/events/<name>.mp4 and .jpg; existing files are left alone, so asking twice is cheap.
+When a local VLM is configured (vlm.py, FR-C1) it also writes <name>.txt, a plain description of the key frame.
 """
 from __future__ import annotations
 
@@ -13,6 +14,7 @@ from pathlib import Path
 import cv2
 
 import pipeline
+import vlm
 
 log = logging.getLogger("vision")
 
@@ -37,7 +39,7 @@ def _key_frame(video: Path, t: float, box: list[int] | None, label: str, out: Pa
 
 
 def make(video_dir: Path, items: list[dict]) -> None:
-    """items: [{name, t, box | None, label}]. Errors are logged per event, so one bad event does not stop the rest."""
+    """items: [{name, t, box | None, label, detail}]. Errors are logged per event, so one bad event does not stop the rest."""
     video = video_dir / "video.mp4"
     if not video.is_file():
         log.warning("evidence: no video in %s", video_dir)
@@ -62,3 +64,7 @@ def make(video_dir: Path, items: list[dict]) -> None:
                 tmp.replace(clip)   # appears only when complete, so the web app never serves half a file
         except Exception as err:
             log.warning("evidence for %s/%s failed: %s", video_dir.name, item["name"], err)
+        # Last, so a slow model never holds up the clips; write_note logs and swallows its own failures.
+        note = out_dir / f"{item['name']}.txt"
+        if vlm.enabled() and frame.is_file() and not note.is_file():
+            vlm.write_note(frame, item.get("label", ""), item.get("detail", ""), note)

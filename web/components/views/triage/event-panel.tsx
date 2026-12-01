@@ -4,17 +4,20 @@
    timer, this camera's recent history of the same rule, and the reviewer's actions. */
 import { EVENT_MERGE_WINDOW_S } from '@/lib/camera/constants';
 import { EVENT, isSop, ruleOf } from '@/lib/camera/labels';
-import { dueAt, isOpen, priority, raisedAt, SEVERITY, SEVERITY_OF, timeLeft } from '@/lib/camera/triage';
+import { dueAt, isOpen, PRIORITY_HISTORY_DAYS, priority, priorityFactors, raisedAt, SEVERITY, SEVERITY_OF, SITE_RISK, timeLeft, type PriorityContext } from '@/lib/camera/triage';
 import type { CameraEvent, Video } from '@/lib/camera/types';
 import { useCamera } from '../../camera/state';
 import { Card, Chip, cx, KV, meta } from '../../ui';
 import { EventEvidence } from '@/components/camera/event-evidence';
+import { EventNote } from '@/components/camera/event-note';
 import { ReviewActions } from '@/components/camera/review-actions';
 
 const HISTORY_DAYS = 7;
 const clock = (ms: number) => new Date(ms).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
-export function EventPanel({ event, now, videoOf }: { event: CameraEvent; now: number; videoOf: (id: string) => Video | undefined }) {
+export function EventPanel({ event, now, videoOf, context }: {
+  event: CameraEvent; now: number; videoOf: (id: string) => Video | undefined; context: PriorityContext;
+}) {
   const { cameras, zones, events } = useCamera();
   const video = videoOf(event.videoId);
   const camera = cameras.find((c) => c.id === event.cameraId);
@@ -26,6 +29,7 @@ export function EventPanel({ event, now, videoOf }: { event: CameraEvent; now: n
   const since = now - HISTORY_DAYS * 86_400_000;
   const history = events.filter((e) => e.id !== event.id && e.cameraId === event.cameraId && e.type === event.type && raisedAt(e, videoOf(e.videoId)) >= since);
   const accepted = history.filter((e) => e.review === 'confirmed').length;
+  const f = priorityFactors(event, context);
 
   return (
     <Card title={EVENT[event.type].label} sub={`${event.cameraId} · ${camera?.name ?? ''}${camera?.area ? ` · ${camera.area}` : ''}`} extra={<Chip tone={sev.tone}>{sev.label}</Chip>}>
@@ -37,10 +41,14 @@ export function EventPanel({ event, now, videoOf }: { event: CameraEvent; now: n
           <KV k="Rule" v={ruleOf(event, zones)} />
           {event.detectedType ? <KV k="Detected as" v={EVENT[event.detectedType].label} /> : null}
           <KV k="Confidence" v={event.confidence.toFixed(2)} />
-          <KV k="Priority" v={`${priority(event).toFixed(1)} (severity × confidence × repeats)`} />
+          <KV k="Priority" v={priority(event, context).toFixed(1)} />
+          <p className={cx(meta, 'py-1.5')}>
+            Severity {f.severity} × confidence {f.confidence.toFixed(2)} × repeats {f.repeats.toFixed(2)} × site risk {f.siteRisk} ({SITE_RISK[context.siteRisk].label.toLowerCase()})
+            {' '}× history {f.history.toFixed(1)} ({context.acceptedBefore} accepted in the {PRIORITY_HISTORY_DAYS} days before)
+          </p>
           {event.repeats > 1 ? <KV k="Seen" v={`${event.repeats} times within ${EVENT_MERGE_WINDOW_S / 60} min`} /> : null}
           <KV k={`This camera, last ${HISTORY_DAYS} days`} v={history.length ? `${history.length} more · ${accepted} accepted` : 'First one'} />
-          <KV k="What happened" v={event.description} />
+          <EventNote event={event} />
         </div>
         {isSop(event.type) ? <p className={meta}>Station SOP rules are proposed, not the official station SOP. Check the evidence before acting.</p> : null}
         <ReviewActions event={event} />

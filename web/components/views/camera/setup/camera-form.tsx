@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import { CONFIRM_OPTIONS } from '@/lib/camera/constants';
 import { GEAR_LABEL, GEARS, MODEL_GEAR } from '@/lib/camera/labels';
+import { SITE_RISK, SITE_RISKS } from '@/lib/camera/triage';
 import type { Camera, Gear } from '@/lib/camera/types';
 import { useCamera } from '../../../camera/state';
 import { useConfirm } from '../../../confirm';
@@ -73,6 +74,16 @@ export function CameraForm({ camera }: { camera: Camera }) {
           <p className={meta}>Longer means fewer false alarms from one blurry frame, but brief entries can be missed.</p>
         </div>
 
+        <div className="flex flex-col gap-1.5">
+          <span className={fieldLabel} id="risk-label">Site risk</span>
+          <div className={cx(segWrap, 'self-start')} role="group" aria-labelledby="risk-label">
+            {SITE_RISKS.map((r) => (
+              <button key={r} type="button" className={segBtn} aria-pressed={draft.siteRisk === r} onClick={() => edit({ siteRisk: r })}>{SITE_RISK[r].label}</button>
+            ))}
+          </div>
+          <p className={meta}>Scales the triage priority of this camera’s events: low × {SITE_RISK.low.factor}, normal × {SITE_RISK.normal.factor}, high × {SITE_RISK.high.factor}. Use high for fuel, tank and generator areas.</p>
+        </div>
+
         <div className="flex flex-wrap items-center justify-end gap-2">
           <span className={cx(meta, 'mr-auto')} role="status">{saved && !dirty ? 'Saved. Camera analysis now uses these rules.' : dirty ? 'Unsaved changes' : ''}</span>
           <button type="button" className={btn('light')} disabled={!dirty} onClick={() => { setDraft(camera); setSaved(false); setSourceError(null); setResetKey((k) => k + 1); }}>Reset</button>
@@ -108,7 +119,7 @@ function DeleteCamera({ camera }: { camera: Camera }) {
             <p>Delete these first, then delete the camera:</p>
             <ul className="mt-2 list-disc pl-5">
               {nVideos ? <li>{plural(nVideos, 'video', 'videos')}: in the Videos list below</li> : null}
-              {nZones ? <li>{plural(nZones, 'restricted area', 'restricted areas')}: in Restricted areas</li> : null}
+              {nZones ? <li>{plural(nZones, 'area', 'areas')}: in Areas</li> : null}
             </ul>
           </>
         ),

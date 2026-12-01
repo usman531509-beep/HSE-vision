@@ -1,9 +1,10 @@
 /* Checks request bodies before they reach the database. Each parser returns the clean value or an error message. */
 import { CONFIRM_OPTIONS, STREAM, ZONE_LIMITS } from '../camera/constants';
 import { FRAME } from '../camera/geometry';
-import { EVENT, GEARS, REJECT_REASONS, REVIEWS } from '../camera/labels';
+import { EVENT, GEARS, REJECT_REASONS, REVIEWS, ZONE_KINDS } from '../camera/labels';
 import { parseStreamSource, sourceProblem } from '../camera/stream';
-import type { Camera, EventType, Gear, Point, Review, ReviewRecord } from '../camera/types';
+import { SITE_RISKS } from '../camera/triage';
+import type { Camera, EventType, Gear, Point, Review, ReviewRecord, SiteRisk, ZoneKind } from '../camera/types';
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 const fail = (error: string): Parsed<never> => ({ ok: false, error });
@@ -21,7 +22,9 @@ export function parseCamera(id: string, body: unknown): Parsed<Camera> {
   if (!CONFIRM_OPTIONS.some(([f]) => f === confirmFrames)) return fail('Unsupported confirmation time.');
   const stream = parseStreamUrl(body.streamUrl ?? '');
   if (!stream.ok) return stream;
-  return { ok: true, value: { id, name, area, requiredGear: [...new Set(gear)], confirmFrames, streamUrl: stream.value } };
+  const siteRisk = (body.siteRisk ?? 'normal') as SiteRisk;
+  if (!SITE_RISKS.includes(siteRisk)) return fail(`Site risk must be one of: ${SITE_RISKS.join(', ')}.`);
+  return { ok: true, value: { id, name, area, requiredGear: [...new Set(gear)], confirmFrames, streamUrl: stream.value, siteRisk } };
 }
 
 /** A live stream address, or empty for "not connected". */
@@ -41,11 +44,14 @@ export function parseZoneName(body: unknown): Parsed<string> {
   return name && name.length <= ZONE_LIMITS.maxName ? { ok: true, value: name } : fail(`Area name must be 1 to ${ZONE_LIMITS.maxName} characters.`);
 }
 
-export function parseZone(body: unknown): Parsed<{ name: string; points: Point[] }> {
+export function parseZone(body: unknown): Parsed<{ name: string; kind: ZoneKind; points: Point[] }> {
   if (!isObject(body)) return fail('Send the area as a JSON object.');
   const named = parseZoneName(body);
   if (!named.ok) return named;
   const name = named.value;
+  // Older clients send no kind; their areas were all restricted areas.
+  const kind = (body.kind ?? 'restricted') as ZoneKind;
+  if (!ZONE_KINDS.includes(kind)) return fail(`Area kind must be one of: ${ZONE_KINDS.join(', ')}.`);
   const raw = Array.isArray(body.points) ? body.points : [];
   if (raw.length < ZONE_LIMITS.minPoints || raw.length > ZONE_LIMITS.maxPoints) return fail(`An area needs ${ZONE_LIMITS.minPoints} to ${ZONE_LIMITS.maxPoints} corners.`);
   const points: Point[] = [];
@@ -54,7 +60,7 @@ export function parseZone(body: unknown): Parsed<{ name: string; points: Point[]
     if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x > FRAME.w || y > FRAME.h) return fail('Every corner must be inside the camera picture.');
     points.push({ x: Math.round(x), y: Math.round(y) });
   }
-  return { ok: true, value: { name, points } };
+  return { ok: true, value: { name, kind, points } };
 }
 
 /** A reviewer's decision (FR-D3). Rejecting needs a reason; merging needs the event it duplicates. */

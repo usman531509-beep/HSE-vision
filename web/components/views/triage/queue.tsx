@@ -2,15 +2,16 @@
 
 /* The triage queue (FR-D1): one row per event with its response timer, severity, use case, camera and priority. */
 import { EVENT, REVIEW } from '@/lib/camera/labels';
-import { dueAt, isOpen, priority, SEVERITY, SEVERITY_OF, timeLeft } from '@/lib/camera/triage';
+import { dueAt, isOpen, priority, SEVERITY, SEVERITY_OF, timeLeft, type PriorityContext } from '@/lib/camera/triage';
 import type { CameraEvent, Video } from '@/lib/camera/types';
 import { useCamera } from '../../camera/state';
 import { Card, Chip, cx, meta, rowBase, rowBtn } from '../../ui';
 
 const shown = 100;   // the queue is sorted by urgency, so the first hundred are the ones that matter
 
-export function QueueCard({ queue, selectedId, onPick, now, videoOf }: {
+export function QueueCard({ queue, selectedId, onPick, now, videoOf, contextOf }: {
   queue: CameraEvent[]; selectedId: string | null; onPick: (id: string) => void; now: number; videoOf: (id: string) => Video | undefined;
+  contextOf: (e: CameraEvent) => PriorityContext;
 }) {
   const { cameras } = useCamera();
   const nameOf = (id: string) => cameras.find((c) => c.id === id)?.name ?? id;
@@ -30,7 +31,7 @@ export function QueueCard({ queue, selectedId, onPick, now, videoOf }: {
                       <b className="truncate text-[13.5px] font-medium">{EVENT[e.type].label}</b>
                     </span>
                     <span className={cx(meta, 'mt-0.5 block truncate')}>
-                      {e.cameraId} · {nameOf(e.cameraId)} · priority {priority(e).toFixed(1)}{e.repeats > 1 ? ` · seen ${e.repeats}×` : ''}
+                      {e.cameraId} · {nameOf(e.cameraId)} · priority {priority(e, contextOf(e)).toFixed(1)}{e.repeats > 1 ? ` · seen ${e.repeats}×` : ''}
                     </span>
                   </span>
                   <span className="flex flex-col items-end gap-1 text-right">

@@ -32,7 +32,7 @@ export function CameraSetupView() {
         aside={
           <div className="flex flex-wrap gap-x-10 gap-y-4" data-tour="setup-stats">
             <BigStat value={cameras.length} label="Cameras" badge={<Chip tone="low">{ready} ready</Chip>} />
-            <BigStat value={zones.length} label="Restricted areas" badge={<Chip tone="off">Drawn</Chip>} />
+            <BigStat value={zones.length} label="Areas" badge={<Chip tone="off">Drawn</Chip>} />
           </div>
         }
       />
@@ -54,7 +54,7 @@ function CamerasCard() {
   const { cameras, zones, videos, camId, selectCamera } = useCamera();
   return (
     <Card tour="setup-cameras" title="Cameras" sub="Pick a camera to edit it. Connect its live picture from a DVR/NVR channel or OBS in Camera details.">
-      <Table head={['Camera', 'Area', 'Video', 'Restricted areas', 'Gear checked', 'Status', '']}>
+      <Table head={['Camera', 'Area', 'Video', 'Areas', 'Gear checked', 'Status', '']}>
         {cameras.map((c) => {
           const vids = videos.filter((v) => v.cameraId === c.id);
           const latest = vids[vids.length - 1];

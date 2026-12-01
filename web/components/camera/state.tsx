@@ -7,7 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { cameraApi, type CameraData } from '@/lib/camera/api';
 import { PREVIEW_MESSAGE, uploadProblem } from '@/lib/camera/constants';
 import { sightingsOf } from '@/lib/camera/rules';
-import type { Camera, CameraEvent, GearSighting, Point, ReviewRecord, Video } from '@/lib/camera/types';
+import type { Camera, CameraEvent, GearSighting, Point, ReviewRecord, Video, ZoneKind } from '@/lib/camera/types';
 import { LoadPanel, Notice, PreviewBanner } from './status-panel';
 
 const POLL_MS = 1500;
@@ -29,7 +29,7 @@ interface CameraApi extends CameraData, Selection {
   saveCamera: (c: Camera) => Promise<boolean>;
   addCamera: () => Promise<void>;
   deleteCamera: (id: string) => Promise<boolean>;
-  saveZone: (cameraId: string, name: string, points: Point[]) => Promise<boolean>;
+  saveZone: (cameraId: string, name: string, kind: ZoneKind, points: Point[]) => Promise<boolean>;
   renameZone: (id: string, name: string) => Promise<boolean>;
   deleteZone: (id: string) => Promise<boolean>;
   deleteVideo: (id: string) => Promise<boolean>;
@@ -135,7 +135,7 @@ export function CameraProvider({ children }: { children: ReactNode }) {
       addCamera: async () => { if (!previewOnly()) await cameraApi.addCamera()
         .then((cam) => { patchData((d) => ({ cameras: [...d.cameras, cam] })); setSel({ camId: cam.id, videoId: null, eventId: null }); })
         .catch(fail('Camera not added')); },
-      saveZone: async (cameraId, name, points) => !previewOnly() && cameraApi.addZone(cameraId, name, points)
+      saveZone: async (cameraId, name, kind, points) => !previewOnly() && cameraApi.addZone(cameraId, name, kind, points)
         .then((z) => { patchData((d) => ({ zones: [...d.zones, z] })); void reloadEvents(); return true; })
         .catch((err: Error) => { fail('Area not saved')(err); return false; }),
       deleteCamera: async (id) => !previewOnly() && cameraApi.deleteCamera(id)

@@ -1,5 +1,5 @@
 /* Browser-side client for the camera API (app/api). Every call throws an Error with a readable message on failure. */
-import type { Camera, DetectedEvent, LiveStatus, Outage, Point, ReviewRecord, Video, Zone } from './types';
+import type { Camera, DetectedEvent, LiveStatus, Outage, Point, ReviewRecord, Video, Zone, ZoneKind } from './types';
 
 export interface CameraData {
   cameras: Camera[]; zones: Zone[]; videos: Video[]; reviews: Record<string, ReviewRecord>;
@@ -40,7 +40,7 @@ export const cameraApi = {
   events: () => call<DetectedEvent[]>('/api/events'),
   addCamera: () => call<Camera>('/api/cameras', { method: 'POST' }),
   saveCamera: (c: Camera) => call<Camera>(`/api/cameras/${at(c.id)}`, json('PUT', c)),
-  addZone: (cameraId: string, name: string, points: Point[]) => call<Zone>(`/api/cameras/${at(cameraId)}/zones`, json('POST', { name, points })),
+  addZone: (cameraId: string, name: string, kind: ZoneKind, points: Point[]) => call<Zone>(`/api/cameras/${at(cameraId)}/zones`, json('POST', { name, kind, points })),
   deleteCamera: (id: string) => call<void>(`/api/cameras/${at(id)}`, { method: 'DELETE' }),
   renameZone: (id: string, name: string) => call<Zone>(`/api/zones/${at(id)}`, json('PUT', { name })),
   deleteZone: (id: string) => call<void>(`/api/zones/${at(id)}`, { method: 'DELETE' }),
@@ -56,8 +56,13 @@ export const cameraApi = {
   testStream: (url: string, cameraId: string) => call<{ width: number; height: number }>('/api/streams/test', json('POST', { url, cameraId })),
   liveStatus: (cameraId: string) => call<LiveStatus>(`/api/cameras/${at(cameraId)}/live`),
   outages: (cameraId: string) => call<Outage[]>(`/api/cameras/${at(cameraId)}/outages`),
-  /** An event's key frame (boxed) or 10–20 s clip (FR-B4). 404 until the vision service has made it. */
-  evidenceUrl: (videoId: string, eventId: string, kind: 'frame' | 'clip') => `/api/videos/${at(videoId)}/file?kind=event-${kind}&event=${at(eventId)}`,
+  /** An event's key frame (boxed) or 10–20 s clip (FR-B4), or its AI description (FR-C1). 404 until the vision service has made it. */
+  evidenceUrl: (videoId: string, eventId: string, kind: 'frame' | 'clip' | 'note') => `/api/videos/${at(videoId)}/file?kind=event-${kind}&event=${at(eventId)}`,
+  /** The local VLM's description of an event's key frame (FR-C1), or null while there is none (or no VLM is set up). */
+  eventNote: async (videoId: string, eventId: string): Promise<string | null> => {
+    const res = await fetch(cameraApi.evidenceUrl(videoId, eventId, 'note'), { cache: 'no-store' }).catch(() => null);
+    return res?.ok ? (await res.text()).trim() || null : null;
+  },
   /** Address of the live picture, for an <img>. */
   liveFeedUrl: (cameraId: string) => `/api/cameras/${at(cameraId)}/live/feed`,
 };

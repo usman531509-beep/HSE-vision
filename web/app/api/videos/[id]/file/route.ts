@@ -15,7 +15,9 @@ const FILES = {
   sprite: ['sprite.jpg', 'image/jpeg'],
 } as const;
 /** An event's evidence (FR-B4), asked for with &event=<event id>. */
-const EVIDENCE = { 'event-clip': ['clip', 'video/mp4'], 'event-frame': ['frame', 'image/jpeg'] } as const;
+const EVIDENCE = {
+  'event-clip': ['clip', 'video/mp4'], 'event-frame': ['frame', 'image/jpeg'], 'event-note': ['note', 'text/plain; charset=utf-8'],
+} as const;
 type Kind = keyof typeof FILES | keyof typeof EVIDENCE;
 
 /** Serves an analysed upload or an event's evidence. Video supports Range requests, which the browser needs to seek. */
@@ -23,7 +25,7 @@ export const GET = handler(async (request: Request, ctx: RouteContext<'/api/vide
   const { id } = await ctx.params;
   const params = new URL(request.url).searchParams;
   const kind = params.get('kind') as Kind | null;
-  if (!kind || !(kind in FILES || kind in EVIDENCE)) return problem(400, 'Ask for kind=video, poster, sprite, event-clip or event-frame.');
+  if (!kind || !(kind in FILES || kind in EVIDENCE)) return problem(400, 'Ask for kind=video, poster, sprite, event-clip, event-frame or event-note.');
   if (!getVideo(id)) return problem(404, 'That video does not exist.');
 
   let file: string;
@@ -44,8 +46,9 @@ export const GET = handler(async (request: Request, ctx: RouteContext<'/api/vide
   try {
     size = (await stat(file)).size;
   } catch {
-    // Evidence is made on request: ask now (events made before evidence existed, or after a rule change).
-    if (kind in EVIDENCE) void requestEvidence(id);
+    // Evidence is made on request: ask now (events made before evidence existed, or after a rule change). Not for a
+    // missing AI note: with no VLM configured there never is one, and asking on every view would cut clips for nothing.
+    if (kind in EVIDENCE && kind !== 'event-note') void requestEvidence(id);
     return problem(404, 'That file is not ready yet.');
   }
 
