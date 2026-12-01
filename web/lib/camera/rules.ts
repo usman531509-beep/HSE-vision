@@ -2,7 +2,7 @@
    Runs on the server (lib/server/camera-db.ts) after analysis and whenever a camera, area or gear rule changes. */
 import { EVENT, GEAR_LABEL } from './labels';
 import { footPoint, insidePolygon } from './geometry';
-import type { Camera, DetectedEvent, GearSighting, Video, Zone } from './types';
+import type { Camera, GearSighting, RawEvent, Video, Zone } from './types';
 
 interface Run { start: number; confs: number[]; lastSeen: number }
 
@@ -47,11 +47,11 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 /** The gear verdicts of one video, tagged with its id. */
 export const sightingsOf = (video: Video): GearSighting[] => (video.gear?.sightings ?? []).map((s) => ({ ...s, videoId: video.id }));
 
-export function buildEvents(video: Video, camera: Camera, zones: Zone[]): DetectedEvent[] {
+export function buildEvents(video: Video, camera: Camera, zones: Zone[]): RawEvent[] {
   if (!video.tracks) return [];
   const minSamples = Math.max(1, Math.round((camera.confirmFrames / video.fps) * video.tracks.fps));
   const frameOf = (t: number) => Math.round(t * video.fps);
-  const events: DetectedEvent[] = [];
+  const events: RawEvent[] = [];
 
   for (const zone of zones.filter((z) => z.cameraId === camera.id && z.points.length >= 3)) {
     for (const [trackId, runs] of zoneRuns(video, zone, minSamples)) {

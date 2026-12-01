@@ -4,6 +4,8 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { DEMO } from '../camera/demo';
+import { EVENT_MERGE_WINDOW_S } from '../camera/constants';
+import { mergeRepeats, type Occurrence } from '../camera/merge';
 import { buildEvents } from '../camera/rules';
 import type { Box, Camera, DetectedEvent, EventType, Gear, GearCheck, Point, Processing, Review, SopCheck, Tracks, Video, Zone } from '../camera/types';
 
@@ -31,7 +33,7 @@ CREATE TABLE IF NOT EXISTS reviews (
 CREATE TABLE IF NOT EXISTS events (
   id TEXT PRIMARY KEY, camera_id TEXT NOT NULL, video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
   type TEXT NOT NULL, description TEXT NOT NULL, t REAL NOT NULL, frame INTEGER NOT NULL, confidence REAL NOT NULL,
-  track_id INTEGER NOT NULL, zone_id TEXT, gear TEXT, box TEXT
+  track_id INTEGER NOT NULL, zone_id TEXT, gear TEXT, box TEXT, repeats INTEGER NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS events_by_video ON events(video_id);`;
 
@@ -44,10 +46,10 @@ const WANT_READ_ONLY = process.env.CAMERA_STORAGE ? process.env.CAMERA_STORAGE =
 
 // One connection per server process; dev hot reloads reuse it instead of opening a new one each time.
 // Rename the key whenever the stored shape changes, or a running dev server would hand back the old object.
-const holder = globalThis as unknown as { cameraStoreV6?: { conn: DatabaseSync; readOnly: boolean } };
+const holder = globalThis as unknown as { cameraStoreV7?: { conn: DatabaseSync; readOnly: boolean } };
 
 function open(): { conn: DatabaseSync; readOnly: boolean } {
-  if (holder.cameraStoreV6) return holder.cameraStoreV6;
+  if (holder.cameraStoreV7) return holder.cameraStoreV7;
   let conn: DatabaseSync;
   let readOnly = WANT_READ_ONLY;
   try {
@@ -66,8 +68,8 @@ function open(): { conn: DatabaseSync; readOnly: boolean } {
   else upgrade(conn);
   // Events are derived data: rebuilding them on start keeps them in step after any rules-code change.
   refreshEvents(conn, {});
-  holder.cameraStoreV6 = { conn, readOnly };
-  return holder.cameraStoreV6;
+  holder.cameraStoreV7 = { conn, readOnly };
+  return holder.cameraStoreV7;
 }
 
 /** Brings a database made by an older version up to date. */
@@ -82,6 +84,7 @@ function upgrade(conn: DatabaseSync): void {
     if (!has('cameras', 'stream_url')) conn.exec("ALTER TABLE cameras ADD COLUMN stream_url TEXT NOT NULL DEFAULT ''");
     if (!has('videos', 'sop')) conn.exec('ALTER TABLE videos ADD COLUMN sop TEXT');
     if (!has('events', 'box')) conn.exec('ALTER TABLE events ADD COLUMN box TEXT');
+    if (!has('events', 'repeats')) conn.exec('ALTER TABLE events ADD COLUMN repeats INTEGER NOT NULL DEFAULT 1');
   });
 }
 
@@ -124,30 +127,39 @@ const toEvent = (r: Row): DetectedEvent => ({
   id: String(r.id), cameraId: String(r.camera_id), videoId: String(r.video_id), type: String(r.type) as EventType,
   description: String(r.description), t: Number(r.t), frame: Number(r.frame), confidence: Number(r.confidence),
   trackId: Number(r.track_id), zoneId: str(r.zone_id), gear: str(r.gear) as Gear | undefined,
-  box: r.box ? (JSON.parse(String(r.box)) as Box) : undefined,
+  box: r.box ? (JSON.parse(String(r.box)) as Box) : undefined, repeats: Number(r.repeats ?? 1),
 });
 
 /* ---------- events ---------- */
-/** Re-runs the rules for the completed videos in scope and replaces their stored events.
+/** When a video's footage started, in epoch ms. A live clip is stored right after it ends, so it started
+    duration earlier; an upload's recording time is unknown, and merge.ts never joins two uploads anyway. */
+const startedAt = (r: Row): number => Date.parse(String(r.created_at)) - (String(r.id).startsWith('live-') ? Number(r.duration_s) * 1000 : 0);
+
+/** Re-runs the rules for every completed video of the cameras in scope and replaces their stored events, merging
+    repeats (FR-C2). A whole camera is rebuilt even for one video, because repeats join across its live clips.
     Review decisions live in their own table under the same deterministic event ids, so they survive a re-run.
     Must not be called inside another transaction. */
 function refreshEvents(conn: DatabaseSync, scope: { cameraId?: string; videoId?: string }): void {
-  const cameras = new Map((conn.prepare('SELECT * FROM cameras').all() as Row[]).map((r) => [String(r.id), toCamera(r)]));
+  const cameras = (conn.prepare('SELECT * FROM cameras').all() as Row[]).map(toCamera);
   const zones = (conn.prepare('SELECT * FROM zones').all() as Row[]).map(toZone);
-  const where = scope.videoId ? 'id = ?' : scope.cameraId ? 'camera_id = ?' : '1 = 1';
-  const args = [scope.videoId ?? scope.cameraId].filter((a): a is string => a !== undefined);
-  const videos = (conn.prepare(`SELECT * FROM videos WHERE status = 'completed' AND ${where}`).all(...args) as Row[]).map(toVideo);
+  const videoCamera = scope.videoId ? (conn.prepare('SELECT camera_id FROM videos WHERE id = ?').get(scope.videoId) as Row | undefined)?.camera_id : undefined;
+  const only = scope.cameraId ?? (videoCamera === undefined ? undefined : String(videoCamera));
+  if (scope.videoId && only === undefined) return;
   const insert = conn.prepare(
-    'INSERT INTO events (id, camera_id, video_id, type, description, t, frame, confidence, track_id, zone_id, gear, box) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+    'INSERT INTO events (id, camera_id, video_id, type, description, t, frame, confidence, track_id, zone_id, gear, box, repeats) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
   );
   inTransaction(conn, () => {
-    for (const v of videos) {
-      conn.prepare('DELETE FROM events WHERE video_id = ?').run(v.id);
-      const camera = cameras.get(v.cameraId);
-      if (!camera) continue;
-      for (const e of buildEvents(v, camera, zones)) {
+    for (const camera of cameras.filter((c) => only === undefined || c.id === only)) {
+      const rows = conn.prepare("SELECT * FROM videos WHERE status = 'completed' AND camera_id = ?").all(camera.id) as Row[];
+      const occurrences: Occurrence[] = rows.flatMap((r) => {
+        const video = toVideo(r);
+        const start = startedAt(r);
+        return buildEvents(video, camera, zones).map((event) => ({ event, at: start + event.t * 1000, live: video.id.startsWith('live-') }));
+      });
+      conn.prepare('DELETE FROM events WHERE camera_id = ?').run(camera.id);
+      for (const e of mergeRepeats(occurrences, EVENT_MERGE_WINDOW_S)) {
         insert.run(e.id, e.cameraId, e.videoId, e.type, e.description, e.t, e.frame, e.confidence, e.trackId, e.zoneId ?? null, e.gear ?? null,
-          e.box ? JSON.stringify(e.box) : null);
+          e.box ? JSON.stringify(e.box) : null, e.repeats);
       }
     }
   });
@@ -259,10 +271,14 @@ export function deleteCamera(id: string): boolean {
 /** Deletes a video row, its events (by cascade) and the review decisions on them (event ids start with the video id). */
 export function deleteVideo(id: string): boolean {
   const conn = db();
-  return inTransaction(conn, () => {
+  const row = conn.prepare('SELECT camera_id FROM videos WHERE id = ?').get(id) as Row | undefined;
+  const deleted = inTransaction(conn, () => {
     conn.prepare("DELETE FROM reviews WHERE event_id LIKE ? || ':%'").run(id);
     return conn.prepare('DELETE FROM videos WHERE id = ?').run(id).changes > 0;
   });
+  // Its events may have absorbed repeats from later clips; those become events of their own again.
+  if (deleted && row) refreshEvents(conn, { cameraId: String(row.camera_id) });
+  return deleted;
 }
 
 function inTransaction<T>(conn: DatabaseSync, work: () => T): T {

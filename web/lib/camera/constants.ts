@@ -26,6 +26,9 @@ export function uploadProblem(name: string, type: string, bytes: number): string
 /** How long a finding must last before it becomes an event: [source frames at 25 fps, label]. */
 export const CONFIRM_OPTIONS: [number, string][] = [[6, '0.25 s'], [12, '0.5 s'], [25, '1 s']];
 
+/** FR-C2: the same rule on the same camera within this many seconds of its first event is one event. */
+export const EVENT_MERGE_WINDOW_S = 300;
+
 /** Limits on a drawn restricted area. */
 export const ZONE_LIMITS = { minPoints: 3, maxPoints: 40, maxName: 60 } as const;
 
