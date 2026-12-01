@@ -96,11 +96,15 @@ export interface CameraEvent {
   gear?: Gear;
   /** Box to highlight on the evidence frame when the event is not about a tracked person (SOP events). */
   box?: Box;
+  /** How many times this happened within the merge window, this one included (FR-C2; see merge.ts). */
+  repeats: number;
   review: Review;
 }
 
 /** An event as the server stores it; the review decision is kept separately so re-running the rules keeps it. */
 export type DetectedEvent = Omit<CameraEvent, 'review'>;
+/** An event straight from the rules, before repeats are merged. */
+export type RawEvent = Omit<DetectedEvent, 'repeats'>;
 
 /** What the Live view shows about one camera. `off` means the vision service is not analysing it. */
 export interface LiveStatus {

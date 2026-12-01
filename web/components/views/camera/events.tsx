@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { EVENT, GEAR_LABEL, isSop, REVIEW, SOP_GROUP, SOP_RULE } from '@/lib/camera/labels';
+import { EVENT_MERGE_WINDOW_S } from '@/lib/camera/constants';
 import { fmtTime } from '@/lib/camera/geometry';
 import type { Camera, CameraEvent, EventType, Review, Video } from '@/lib/camera/types';
 import { useCamera } from '../../camera/state';
@@ -69,7 +70,7 @@ function Body({ video, total, shown, eventId, onPick }: { video: Video | null; t
             <span className="text-[12.5px] text-muted tabular-nums">{fmtTime(e.t)}</span>
             <span className="min-w-0">
               <b className="block truncate text-[13.5px] font-medium">{EVENT[e.type].label}</b>
-              <span className={cx(meta, 'block truncate')}>{e.description} · {e.confidence.toFixed(2)}</span>
+              <span className={cx(meta, 'block truncate')}>{e.description} · {e.confidence.toFixed(2)}{e.repeats > 1 ? ` · seen ${e.repeats}×` : ''}</span>
             </span>
             <Chip tone={REVIEW[e.review].tone}>{REVIEW[e.review].label}</Chip>
           </button>
@@ -93,6 +94,7 @@ function Detail({ event, video }: { event: CameraEvent; video: Video }) {
         <KV k="Evidence frame" v={`#${event.frame} · ${fmtTime(event.t)}`} />
         <KV k="Rule" v={rule} />
         <KV k="Confidence" v={event.confidence.toFixed(2)} />
+        {event.repeats > 1 ? <KV k="Seen" v={`${event.repeats} times within ${EVENT_MERGE_WINDOW_S / 60} min`} /> : null}
         <p className={cx(meta, 'mt-2')}>
           {isSop(event.type) ? 'Station SOP rules are proposed, not the official station SOP. Check the evidence before acting.'
             : `person-${event.trackId} is a tracking number for this video only, not a name.`}
