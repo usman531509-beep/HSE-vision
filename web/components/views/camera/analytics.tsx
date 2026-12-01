@@ -1,6 +1,6 @@
 'use client';
 
-import { EVENT, isSop, PROCESSING, REVIEW, SOP_GROUP } from '@/lib/camera/labels';
+import { EVENT, isSop, PROCESSING, REVIEW, REVIEWS, SOP_GROUP } from '@/lib/camera/labels';
 import type { CameraEvent } from '@/lib/camera/types';
 import { useCamera } from '../../camera/state';
 import { Card, Cells, Chip, Legend, meta, Num, Sq, Table } from '../../ui';
@@ -60,7 +60,7 @@ export function ReviewCard() {
       </div>
       <Cells n={reviewed} total={Math.max(total, 1)} tone="low" />
       <Legend>
-        {(['needs_review', 'confirmed', 'false_alarm'] as const).map((r) => (
+        {REVIEWS.map((r) => (
           <span key={r}><Sq tone={REVIEW[r].tone} />{REVIEW[r].label} · {by(r)}</span>
         ))}
       </Legend>

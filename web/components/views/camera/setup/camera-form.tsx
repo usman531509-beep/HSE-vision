@@ -7,7 +7,7 @@ import type { Camera, Gear } from '@/lib/camera/types';
 import { useCamera } from '../../../camera/state';
 import { useConfirm } from '../../../confirm';
 import { btn, Card, cx, Icon, meta, segBtn, segWrap } from '../../../ui';
-import { field, fieldLabel } from './fields';
+import { field, fieldLabel } from '@/components/camera/fields';
 import { SourceField } from './source-field';
 
 

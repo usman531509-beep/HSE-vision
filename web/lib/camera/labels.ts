@@ -1,6 +1,6 @@
 /* Words and levels for the camera module, declared once. */
 import type { Tone } from '../data';
-import type { EventType, Gear, Processing, Review, SopRule } from './types';
+import type { CameraEvent, EventType, Gear, Processing, Review, SopRule, Zone } from './types';
 
 export const GEAR_LABEL: Record<Gear, string> = { helmet: 'Helmet', vest: 'Safety vest', gloves: 'Gloves', hairnet: 'Hairnet', mask: 'Face mask' };
 export const GEARS = Object.keys(GEAR_LABEL) as Gear[];
@@ -39,14 +39,27 @@ export const SOP_CLASS_LABEL: Record<string, string> = {
 };
 /** Classes that are themselves a hazard, shown in the warning colour in the live panel. */
 export const SOP_HAZARD_CLASSES = new Set(['no_vest', 'fire', 'smoke', 'spill', 'cigarette', 'smoking_person']);
+/** The rule an event broke, in words, for the event detail and the triage console. */
+export function ruleOf(event: Pick<CameraEvent, 'type' | 'zoneId' | 'gear'>, zones: Zone[]): string {
+  if (isSop(event.type)) return SOP_RULE[event.type];
+  if (event.zoneId) return `Stay out of ${zones.find((z) => z.id === event.zoneId)?.name ?? 'restricted area'}`;
+  return event.gear ? `${GEAR_LABEL[event.gear]} required` : EVENT[event.type].label;
+}
+
 /** Name for all SOP events together, in filters and totals. */
 export const SOP_GROUP = 'Station SOP';
 
 export const REVIEW: Record<Review, { label: string; tone: Tone }> = {
   needs_review: { label: 'Needs review', tone: 'watch' },
-  confirmed: { label: 'Confirmed', tone: 'act' },
-  false_alarm: { label: 'False alarm', tone: 'off' },
+  confirmed: { label: 'Accepted', tone: 'act' },
+  false_alarm: { label: 'Rejected', tone: 'off' },
+  escalated: { label: 'Escalated', tone: 'act' },
+  merged: { label: 'Merged', tone: 'off' },
 };
+export const REVIEWS = Object.keys(REVIEW) as Review[];
+
+/** Why an event is rejected (FR-D3). Kept with the decision, and later with the training label (FR-D5). */
+export const REJECT_REASONS = ['Not a violation', 'Wrong object detected', 'Picture too poor to tell', 'Other'] as const;
 
 export const PROCESSING: Record<Processing, { label: string; tone: Tone }> = {
   uploaded: { label: 'Uploaded', tone: 'off' },

@@ -8,7 +8,7 @@ import { useCamera } from '../../../camera/state';
 import { useConfirm } from '../../../confirm';
 import { btn, Card, cx, Icon, meta } from '../../../ui';
 import { DraftShape, FrameLayer, ZoneShape } from '../overlay';
-import { field, fieldLabel } from './fields';
+import { field, fieldLabel } from '@/components/camera/fields';
 
 const MIN_POINTS = ZONE_LIMITS.minPoints;
 

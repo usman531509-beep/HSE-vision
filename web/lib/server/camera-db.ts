@@ -7,7 +7,7 @@ import { DEMO } from '../camera/demo';
 import { EVENT_MERGE_WINDOW_S } from '../camera/constants';
 import { mergeRepeats, type Occurrence } from '../camera/merge';
 import { buildEvents } from '../camera/rules';
-import type { Box, Camera, DetectedEvent, EventType, Gear, GearCheck, Point, Processing, Review, SopCheck, Tracks, Video, Zone } from '../camera/types';
+import type { Box, Camera, DetectedEvent, EventType, Gear, GearCheck, Point, Processing, Review, ReviewRecord, SopCheck, Tracks, Video, Zone } from '../camera/types';
 
 export const DATA_DIR = process.env.CAMERA_DATA_DIR ?? path.join(process.cwd(), 'data');
 export const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS videos (
   progress INTEGER NOT NULL DEFAULT 0, error TEXT, tracks TEXT, credit TEXT, created_at TEXT NOT NULL, gear TEXT, sop TEXT
 );
 CREATE TABLE IF NOT EXISTS reviews (
-  event_id TEXT PRIMARY KEY, review TEXT NOT NULL, updated_at TEXT NOT NULL
+  event_id TEXT PRIMARY KEY, review TEXT NOT NULL, updated_at TEXT NOT NULL, reason TEXT, reclass TEXT, merged_into TEXT
 );
 CREATE TABLE IF NOT EXISTS events (
   id TEXT PRIMARY KEY, camera_id TEXT NOT NULL, video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
@@ -46,10 +46,10 @@ const WANT_READ_ONLY = process.env.CAMERA_STORAGE ? process.env.CAMERA_STORAGE =
 
 // One connection per server process; dev hot reloads reuse it instead of opening a new one each time.
 // Rename the key whenever the stored shape changes, or a running dev server would hand back the old object.
-const holder = globalThis as unknown as { cameraStoreV7?: { conn: DatabaseSync; readOnly: boolean } };
+const holder = globalThis as unknown as { cameraStoreV8?: { conn: DatabaseSync; readOnly: boolean } };
 
 function open(): { conn: DatabaseSync; readOnly: boolean } {
-  if (holder.cameraStoreV7) return holder.cameraStoreV7;
+  if (holder.cameraStoreV8) return holder.cameraStoreV8;
   let conn: DatabaseSync;
   let readOnly = WANT_READ_ONLY;
   try {
@@ -68,8 +68,8 @@ function open(): { conn: DatabaseSync; readOnly: boolean } {
   else upgrade(conn);
   // Events are derived data: rebuilding them on start keeps them in step after any rules-code change.
   refreshEvents(conn, {});
-  holder.cameraStoreV7 = { conn, readOnly };
-  return holder.cameraStoreV7;
+  holder.cameraStoreV8 = { conn, readOnly };
+  return holder.cameraStoreV8;
 }
 
 /** Brings a database made by an older version up to date. */
@@ -85,6 +85,7 @@ function upgrade(conn: DatabaseSync): void {
     if (!has('videos', 'sop')) conn.exec('ALTER TABLE videos ADD COLUMN sop TEXT');
     if (!has('events', 'box')) conn.exec('ALTER TABLE events ADD COLUMN box TEXT');
     if (!has('events', 'repeats')) conn.exec('ALTER TABLE events ADD COLUMN repeats INTEGER NOT NULL DEFAULT 1');
+    for (const col of ['reason', 'reclass', 'merged_into']) if (!has('reviews', col)) conn.exec(`ALTER TABLE reviews ADD COLUMN ${col} TEXT`);
   });
 }
 
@@ -117,7 +118,7 @@ const toCamera = (r: Row): Camera => ({
 const toZone = (r: Row): Zone => ({ id: String(r.id), cameraId: String(r.camera_id), name: String(r.name), points: JSON.parse(String(r.points)) as Point[] });
 const toVideo = (r: Row): Video => ({
   id: String(r.id), cameraId: String(r.camera_id), fileName: String(r.file_name), src: String(r.src),
-  poster: str(r.poster), sprite: str(r.sprite), recordedAt: String(r.recorded_at),
+  poster: str(r.poster), sprite: str(r.sprite), recordedAt: String(r.recorded_at), startedAt: new Date(startedAt(r)).toISOString(),
   durationS: Number(r.duration_s), fps: Number(r.fps), status: String(r.status) as Processing, progress: Number(r.progress),
   error: str(r.error), tracks: r.tracks ? (JSON.parse(String(r.tracks)) as Tracks) : undefined,
   gear: r.gear ? (JSON.parse(String(r.gear)) as GearCheck) : undefined, sop: r.sop ? (JSON.parse(String(r.sop)) as SopCheck) : undefined,
@@ -175,10 +176,15 @@ export function listEvents(): DetectedEvent[] {
   return (db().prepare('SELECT * FROM events ORDER BY video_id, t').all() as Row[]).map(toEvent);
 }
 
-export function listAll(): { cameras: Camera[]; zones: Zone[]; videos: Video[]; events: DetectedEvent[]; reviews: Record<string, Review>; readOnly: boolean } {
+const toReview = (r: Row): ReviewRecord => ({
+  review: String(r.review) as Review, reason: str(r.reason), reclass: str(r.reclass) as EventType | undefined,
+  mergedInto: str(r.merged_into), decidedAt: str(r.updated_at),
+});
+
+export function listAll(): { cameras: Camera[]; zones: Zone[]; videos: Video[]; events: DetectedEvent[]; reviews: Record<string, ReviewRecord>; readOnly: boolean } {
   const conn = db();
-  const reviews: Record<string, Review> = {};
-  for (const r of conn.prepare('SELECT event_id, review FROM reviews').all() as Row[]) reviews[String(r.event_id)] = String(r.review) as Review;
+  const reviews: Record<string, ReviewRecord> = {};
+  for (const r of conn.prepare('SELECT * FROM reviews').all() as Row[]) reviews[String(r.event_id)] = toReview(r);
   return {
     cameras: (conn.prepare('SELECT * FROM cameras ORDER BY sort').all() as Row[]).map(toCamera),
     zones: (conn.prepare('SELECT * FROM zones ORDER BY rowid').all() as Row[]).map(toZone),
@@ -322,11 +328,23 @@ export function updateVideo(id: string, patch: VideoPatch): Video | undefined {
   return getVideo(id);
 }
 
-export function setReview(eventId: string, review: Review): void {
-  if (review === 'needs_review') {
+/** Saves a decision; one with nothing decided (needs review, not reclassified) removes the row. Returns what was saved. */
+export function setReview(eventId: string, rec: ReviewRecord): ReviewRecord {
+  if (rec.review === 'needs_review' && !rec.reclass) {
     db().prepare('DELETE FROM reviews WHERE event_id = ?').run(eventId);
-    return;
+    return { review: 'needs_review' };
   }
-  db().prepare('INSERT INTO reviews VALUES (?,?,?) ON CONFLICT(event_id) DO UPDATE SET review = excluded.review, updated_at = excluded.updated_at')
-    .run(eventId, review, new Date().toISOString());
+  const decidedAt = new Date().toISOString();
+  db().prepare(
+    `INSERT INTO reviews (event_id, review, updated_at, reason, reclass, merged_into) VALUES (?,?,?,?,?,?)
+     ON CONFLICT(event_id) DO UPDATE SET review = excluded.review, updated_at = excluded.updated_at, reason = excluded.reason,
+       reclass = excluded.reclass, merged_into = excluded.merged_into`,
+  ).run(eventId, rec.review, decidedAt, rec.reason ?? null, rec.reclass ?? null, rec.mergedInto ?? null);
+  return { ...rec, decidedAt };
+}
+
+/** The camera of a stored event, for checking that a merge stays on one camera. */
+export function eventCamera(eventId: string): string | undefined {
+  const r = db().prepare('SELECT camera_id FROM events WHERE id = ?').get(eventId) as Row | undefined;
+  return r ? String(r.camera_id) : undefined;
 }

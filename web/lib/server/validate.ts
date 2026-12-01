@@ -1,9 +1,9 @@
 /* Checks request bodies before they reach the database. Each parser returns the clean value or an error message. */
 import { CONFIRM_OPTIONS, STREAM, ZONE_LIMITS } from '../camera/constants';
 import { FRAME } from '../camera/geometry';
-import { GEARS } from '../camera/labels';
+import { EVENT, GEARS, REJECT_REASONS, REVIEWS } from '../camera/labels';
 import { parseStreamSource, sourceProblem } from '../camera/stream';
-import type { Camera, Gear, Point, Review } from '../camera/types';
+import type { Camera, EventType, Gear, Point, Review, ReviewRecord } from '../camera/types';
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 const fail = (error: string): Parsed<never> => ({ ok: false, error });
@@ -57,10 +57,18 @@ export function parseZone(body: unknown): Parsed<{ name: string; points: Point[]
   return { ok: true, value: { name, points } };
 }
 
-const REVIEWS: Review[] = ['needs_review', 'confirmed', 'false_alarm'];
-export function parseReview(body: unknown): Parsed<Review> {
-  const r = isObject(body) ? body.review : undefined;
-  return REVIEWS.includes(r as Review) ? { ok: true, value: r as Review } : fail(`Review must be one of: ${REVIEWS.join(', ')}.`);
+/** A reviewer's decision (FR-D3). Rejecting needs a reason; merging needs the event it duplicates. */
+export function parseReview(body: unknown): Parsed<ReviewRecord> {
+  if (!isObject(body)) return fail('Send the decision as a JSON object.');
+  const review = body.review as Review;
+  if (!REVIEWS.includes(review)) return fail(`Review must be one of: ${REVIEWS.join(', ')}.`);
+  const reason = typeof body.reason === 'string' ? body.reason : undefined;
+  if (review === 'false_alarm' && !(REJECT_REASONS as readonly string[]).includes(reason ?? '')) return fail(`Give a reason to reject: ${REJECT_REASONS.join(', ')}.`);
+  const reclass = body.reclass == null || body.reclass === '' ? undefined : (body.reclass as EventType);
+  if (reclass && !(reclass in EVENT)) return fail('Unknown event type to reclassify as.');
+  const mergedInto = typeof body.mergedInto === 'string' && body.mergedInto ? body.mergedInto : undefined;
+  if (review === 'merged' && !mergedInto) return fail('Choose the event this one duplicates.');
+  return { ok: true, value: { review, reason: review === 'false_alarm' ? reason : undefined, reclass, mergedInto: review === 'merged' ? mergedInto : undefined } };
 }
 
 /** JSON error response used by every camera route. */

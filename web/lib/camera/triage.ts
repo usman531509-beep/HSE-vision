@@ -1,0 +1,54 @@
+/* Triage (FR-D1, D4, and the first part of C3): each event's severity, response deadline and priority, and the
+   order of the review queue. Pure, so the console and any report agree. */
+import type { Tone } from '../data';
+import type { CameraEvent, EventType, Video } from './types';
+
+export type Severity = 'critical' | 'high' | 'medium';
+
+export const SEVERITY: Record<Severity, { label: string; tone: Tone; weight: number; respondMin: number }> = {
+  critical: { label: 'Critical', tone: 'act', weight: 3, respondMin: 5 },
+  high: { label: 'High', tone: 'watch', weight: 2, respondMin: 15 },
+  medium: { label: 'Medium', tone: 'info', weight: 1, respondMin: 60 },
+};
+export const SEVERITIES = Object.keys(SEVERITY) as Severity[];
+
+/** Severity of each kind of event. A reclassified event takes the severity of its new type. */
+export const SEVERITY_OF: Record<EventType, Severity> = {
+  fire_smoke: 'critical', smoking: 'critical', spill: 'critical', tanker_moved: 'critical',
+  no_extinguisher: 'high', no_attendant: 'high', no_cones: 'high', no_vest: 'high', restricted_zone_entry: 'high',
+  possible_missing_ppe: 'medium',
+};
+
+/** Only these still need someone; the timer runs only for them. */
+export const isOpen = (e: CameraEvent) => e.review === 'needs_review';
+
+/** When the event happened, in epoch ms: its video's start plus its time in the video. */
+export function raisedAt(e: CameraEvent, video: Video | undefined): number {
+  const start = video?.startedAt ? Date.parse(video.startedAt) : NaN;
+  return (Number.isNaN(start) ? Date.now() : start) + e.t * 1000;
+}
+
+export const dueAt = (e: CameraEvent, video: Video | undefined) => raisedAt(e, video) + SEVERITY[SEVERITY_OF[e.type]].respondMin * 60_000;
+
+/** C3, first part: severity × confidence, raised a little for repeats (capped at double). Site risk and longer
+    repeat history come later. Roughly 0 to 6. */
+export const priority = (e: CameraEvent) =>
+  Math.round(SEVERITY[SEVERITY_OF[e.type]].weight * e.confidence * Math.min(2, 1 + 0.25 * (e.repeats - 1)) * 100) / 100;
+
+/** Queue order: open events first, the least time left first, then the highest priority; decided ones after, newest first. */
+export function queueOrder(events: CameraEvent[], videoOf: (id: string) => Video | undefined): CameraEvent[] {
+  const due = new Map(events.map((e) => [e.id, dueAt(e, videoOf(e.videoId))]));
+  return [...events].sort((a, b) => {
+    if (isOpen(a) !== isOpen(b)) return isOpen(a) ? -1 : 1;
+    if (isOpen(a)) return (due.get(a.id)! - due.get(b.id)!) || priority(b) - priority(a);
+    return (b.decidedAt ?? '').localeCompare(a.decidedAt ?? '') || due.get(b.id)! - due.get(a.id)!;
+  });
+}
+
+/** "4 min left", "12 min late", for the response timer. */
+export function timeLeft(due: number, now: number): { text: string; late: boolean } {
+  const min = Math.round((due - now) / 60_000);
+  if (min >= 0) return { text: min < 1 ? 'under 1 min left' : min < 120 ? `${min} min left` : `${Math.round(min / 60)} h left`, late: false };
+  const over = -min;
+  return { text: over < 120 ? `${over} min late` : over < 2880 ? `${Math.round(over / 60)} h late` : `${Math.round(over / 1440)} days late`, late: true };
+}

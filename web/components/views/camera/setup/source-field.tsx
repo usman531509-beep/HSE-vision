@@ -7,7 +7,7 @@ import { cameraApi } from '@/lib/camera/api';
 import { buildStreamUrl, DVR_DEFAULTS, OBS, parseStreamSource, PASSWORD_MASK, sourceProblem, type StreamSource } from '@/lib/camera/stream';
 import { useCamera } from '../../../camera/state';
 import { btn, cx, Icon, meta, segBtn, segWrap } from '../../../ui';
-import { field, fieldLabel } from './fields';
+import { field, fieldLabel } from '@/components/camera/fields';
 
 type Kind = StreamSource['kind'];
 type Check = { state: 'idle' } | { state: 'testing' } | { state: 'ok'; text: string } | { state: 'failed'; text: string };

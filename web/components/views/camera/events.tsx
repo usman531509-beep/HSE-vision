@@ -1,13 +1,14 @@
 'use client';
 
 import { useState } from 'react';
-import { EVENT, GEAR_LABEL, isSop, REVIEW, SOP_GROUP, SOP_RULE } from '@/lib/camera/labels';
+import { EVENT, GEAR_LABEL, isSop, REVIEW, ruleOf, SOP_GROUP } from '@/lib/camera/labels';
 import { EVENT_MERGE_WINDOW_S } from '@/lib/camera/constants';
 import { fmtTime } from '@/lib/camera/geometry';
-import type { Camera, CameraEvent, EventType, Review, Video } from '@/lib/camera/types';
+import type { Camera, CameraEvent, EventType, Video } from '@/lib/camera/types';
 import { useCamera } from '../../camera/state';
-import { btn, Card, Chip, cx, Filters, KV, link, meta, rowBase, rowBtn } from '../../ui';
-import { EventEvidence } from './event-evidence';
+import { Card, Chip, cx, Filters, KV, meta, rowBase, rowBtn } from '../../ui';
+import { EventEvidence } from '@/components/camera/event-evidence';
+import { ReviewActions } from '@/components/camera/review-actions';
 
 type Filter = 'all' | 'review' | 'sop' | EventType;
 const FILTERS: [Filter, string][] = [
@@ -82,34 +83,20 @@ function Body({ video, total, shown, eventId, onPick }: { video: Video | null; t
 }
 
 function Detail({ event, video }: { event: CameraEvent; video: Video }) {
-  const { review, zones } = useCamera();
-  const decide = (r: Review) => review(event.id, r);
-  const rule = isSop(event.type) ? SOP_RULE[event.type]
-    : event.zoneId ? `Stay out of ${zones.find((z) => z.id === event.zoneId)?.name ?? 'restricted area'}`
-    : event.gear ? `${GEAR_LABEL[event.gear]} required` : '–';
+  const { zones } = useCamera();
   return (
     <div className="mb-2 grid grid-cols-[minmax(0,260px)_minmax(0,1fr)] gap-4 rounded-md bg-sunk px-3 pt-3 pb-3.5 max-compact:grid-cols-1">
       <EventEvidence key={event.id} event={event} video={video} />
       <div>
         <KV k="Evidence frame" v={`#${event.frame} · ${fmtTime(event.t)}`} />
-        <KV k="Rule" v={rule} />
+        <KV k="Rule" v={ruleOf(event, zones)} />
         <KV k="Confidence" v={event.confidence.toFixed(2)} />
         {event.repeats > 1 ? <KV k="Seen" v={`${event.repeats} times within ${EVENT_MERGE_WINDOW_S / 60} min`} /> : null}
         <p className={cx(meta, 'mt-2')}>
           {isSop(event.type) ? 'Station SOP rules are proposed, not the official station SOP. Check the evidence before acting.'
             : `person-${event.trackId} is a tracking number for this video only, not a name.`}
         </p>
-        {event.review === 'needs_review' ? (
-          <div className="mt-3 flex gap-2">
-            <button type="button" className={btn('light', 'sm')} onClick={() => decide('false_alarm')}>False alarm</button>
-            <button type="button" className={btn('dark', 'sm')} onClick={() => decide('confirmed')}>Confirm</button>
-          </div>
-        ) : (
-          <div className="mt-3 flex items-center gap-3">
-            <Chip tone={REVIEW[event.review].tone}>{REVIEW[event.review].label}</Chip>
-            <button type="button" className={link} onClick={() => decide('needs_review')}>Undo</button>
-          </div>
-        )}
+        <div className="mt-3"><ReviewActions event={event} /></div>
       </div>
     </div>
   );

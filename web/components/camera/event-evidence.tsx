@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react';
 import { cameraApi } from '@/lib/camera/api';
 import type { CameraEvent, Video } from '@/lib/camera/types';
-import { btn, cx } from '../../ui';
+import { btn, cx } from '../ui';
 import { Evidence } from './evidence';
 
 const RETRIES = 4;        // a new event's key frame takes a few seconds to make

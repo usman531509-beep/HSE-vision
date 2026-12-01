@@ -1,0 +1,97 @@
+'use client';
+
+/* The triage console (FR-D1 to D4): every camera event in one queue, the least time left first, filterable by camera,
+   use case, severity and status, with the selected event beside it to decide on. */
+import { useEffect, useMemo, useState } from 'react';
+import { EVENT, REVIEW } from '@/lib/camera/labels';
+import { dueAt, isOpen, queueOrder, SEVERITIES, SEVERITY, SEVERITY_OF, type Severity } from '@/lib/camera/triage';
+import type { EventType, Review } from '@/lib/camera/types';
+import { useCamera } from '../../camera/state';
+import { BigStat } from '../../figures';
+import { Chip, cx, Filters, PageHead } from '../../ui';
+import { field, fieldLabel } from '@/components/camera/fields';
+import { EventPanel } from './event-panel';
+import { QueueCard } from './queue';
+
+const TICK_MS = 15_000;   // response timers move in minutes; a quarter-minute tick is plenty
+
+function useNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), TICK_MS);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
+
+type StatusFilter = 'open' | 'all' | Exclude<Review, 'needs_review'>;
+const STATUS_FILTERS: [StatusFilter, string][] = [
+  ['open', 'To review'], ['all', 'All'], ['escalated', REVIEW.escalated.label], ['confirmed', REVIEW.confirmed.label],
+  ['false_alarm', REVIEW.false_alarm.label], ['merged', REVIEW.merged.label],
+];
+const ALL = '';
+
+export function TriageView() {
+  const { events, videos, cameras } = useCamera();
+  const now = useNow();
+  const [status, setStatus] = useState<StatusFilter>('open');
+  const [severity, setSeverity] = useState<Severity | 'any'>('any');
+  const [cameraId, setCameraId] = useState(ALL);
+  const [type, setType] = useState<EventType | typeof ALL>(ALL);
+  const [picked, setPicked] = useState<string | null>(null);
+
+  const videoOf = useMemo(() => {
+    const byId = new Map(videos.map((v) => [v.id, v]));
+    return (id: string) => byId.get(id);
+  }, [videos]);
+
+  const queue = useMemo(() => queueOrder(events.filter((e) =>
+    (status === 'all' || (status === 'open' ? isOpen(e) : e.review === status))
+    && (severity === 'any' || SEVERITY_OF[e.type] === severity)
+    && (!cameraId || e.cameraId === cameraId)
+    && (!type || e.type === type)), videoOf), [events, status, severity, cameraId, type, videoOf]);
+
+  const open = events.filter(isOpen);
+  const late = open.filter((e) => dueAt(e, videoOf(e.videoId)) < now).length;
+  const escalated = events.filter((e) => e.review === 'escalated').length;
+  const selected = queue.find((e) => e.id === picked) ?? queue[0] ?? null;
+  const types = [...new Set(events.map((e) => e.type))];
+
+  return (
+    <>
+      <PageHead
+        title="Triage"
+        desc="Every camera event in one queue, the least time left first. Decide on each: accept, reject with a reason, escalate, merge or reclassify."
+        aside={
+          <div className="flex flex-wrap gap-x-10 gap-y-4">
+            <BigStat value={open.length} label="To review" badge={<Chip tone={open.length ? 'watch' : 'low'}>{open.length ? 'Open' : 'All done'}</Chip>} />
+            <BigStat value={late} label="Past response time" badge={<Chip tone={late ? 'act' : 'low'}>{late ? 'Late' : 'On time'}</Chip>} />
+            <BigStat value={escalated} label="Escalated" badge={<Chip tone={escalated ? 'act' : 'off'}>Handed up</Chip>} />
+          </div>
+        }
+      />
+      <div className="mb-4 flex flex-wrap items-end gap-x-6 gap-y-3">
+        <Filters label="Status" options={STATUS_FILTERS} value={status} onChange={setStatus} />
+        <Filters label="Severity" options={[['any', 'Any severity'], ...SEVERITIES.map((s): [Severity, string] => [s, SEVERITY[s].label])]} value={severity} onChange={setSeverity} />
+        <label className="flex flex-col gap-1">
+          <span className={fieldLabel}>Camera</span>
+          <select className={cx(field, 'h-9 w-auto')} value={cameraId} onChange={(e) => setCameraId(e.target.value)}>
+            <option value={ALL}>All cameras</option>
+            {cameras.map((c) => <option key={c.id} value={c.id}>{c.id} · {c.name}</option>)}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className={fieldLabel}>Use case</span>
+          <select className={cx(field, 'h-9 w-auto')} value={type} onChange={(e) => setType(e.target.value as EventType)}>
+            <option value={ALL}>All use cases</option>
+            {types.map((t) => <option key={t} value={t}>{EVENT[t].label}</option>)}
+          </select>
+        </label>
+      </div>
+      <div className="grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] items-start gap-4 max-nav:grid-cols-1">
+        <QueueCard queue={queue} selectedId={selected?.id ?? null} onPick={setPicked} now={now} videoOf={videoOf} />
+        {selected ? <EventPanel key={selected.id} event={selected} now={now} videoOf={videoOf} /> : null}
+      </div>
+    </>
+  );
+}

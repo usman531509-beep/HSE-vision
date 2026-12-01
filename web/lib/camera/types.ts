@@ -6,7 +6,22 @@ export type Gear = 'helmet' | 'vest' | 'gloves' | 'hairnet' | 'mask';
     Keep in step with RULES in vision-service/sop.py. */
 export type SopRule = 'tanker_moved' | 'no_extinguisher' | 'no_attendant' | 'no_cones' | 'no_vest' | 'fire_smoke' | 'smoking' | 'spill';
 export type EventType = 'restricted_zone_entry' | 'possible_missing_ppe' | SopRule;
-export type Review = 'needs_review' | 'confirmed' | 'false_alarm';
+/** A reviewer's decision (FR-D3). confirmed = Accepted, false_alarm = Rejected (with a reason), merged = a duplicate
+    of another event, escalated = handed up. Stored values; labels are in labels.ts. */
+export type Review = 'needs_review' | 'confirmed' | 'false_alarm' | 'escalated' | 'merged';
+
+/** What the server keeps per decided event, beside the event itself (rules can re-run without losing it). */
+export interface ReviewRecord {
+  review: Review;
+  /** Why it was rejected (REJECT_REASONS). */
+  reason?: string;
+  /** The rule a reviewer says it really is (Reclassify); shown instead of the detected type. */
+  reclass?: EventType;
+  /** The event this one duplicates (Merge). */
+  mergedInto?: string;
+  /** When the decision was made (ISO); stops the response timer. */
+  decidedAt?: string;
+}
 export type Processing = 'uploaded' | 'processing' | 'completed' | 'failed';
 
 /** A point in video pixels (the frame is FRAME.w × FRAME.h). */
@@ -43,6 +58,8 @@ export interface Video {
   /** Contact sheet of frames every SPRITE.step seconds, for evidence thumbnails. */
   sprite?: string;
   recordedAt: string;
+  /** When the footage started (ISO), for event times and response timers. Uploads: when uploaded (real time unknown). */
+  startedAt?: string;
   durationS: number;
   fps: number;
   status: Processing;
@@ -99,10 +116,15 @@ export interface CameraEvent {
   /** How many times this happened within the merge window, this one included (FR-C2; see merge.ts). */
   repeats: number;
   review: Review;
+  /** What the rules detected, when a reviewer reclassified it (then `type` is the reviewer's). */
+  detectedType?: EventType;
+  reason?: string;
+  mergedInto?: string;
+  decidedAt?: string;
 }
 
 /** An event as the server stores it; the review decision is kept separately so re-running the rules keeps it. */
-export type DetectedEvent = Omit<CameraEvent, 'review'>;
+export type DetectedEvent = Omit<CameraEvent, 'review' | 'detectedType' | 'reason' | 'mergedInto' | 'decidedAt'>;
 /** An event straight from the rules, before repeats are merged. */
 export type RawEvent = Omit<DetectedEvent, 'repeats'>;
 

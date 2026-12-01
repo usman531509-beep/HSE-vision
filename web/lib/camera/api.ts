@@ -1,8 +1,8 @@
 /* Browser-side client for the camera API (app/api). Every call throws an Error with a readable message on failure. */
-import type { Camera, DetectedEvent, LiveStatus, Outage, Point, Review, Video, Zone } from './types';
+import type { Camera, DetectedEvent, LiveStatus, Outage, Point, ReviewRecord, Video, Zone } from './types';
 
 export interface CameraData {
-  cameras: Camera[]; zones: Zone[]; videos: Video[]; reviews: Record<string, Review>;
+  cameras: Camera[]; zones: Zone[]; videos: Video[]; reviews: Record<string, ReviewRecord>;
   /** Events the server created by running the rules; review decisions are in `reviews`. */
   events: DetectedEvent[];
   /** Online preview: nothing is saved and uploads are off (see lib/server/camera-db.ts). */
@@ -45,7 +45,7 @@ export const cameraApi = {
   renameZone: (id: string, name: string) => call<Zone>(`/api/zones/${at(id)}`, json('PUT', { name })),
   deleteZone: (id: string) => call<void>(`/api/zones/${at(id)}`, { method: 'DELETE' }),
   deleteVideo: (id: string) => call<void>(`/api/videos/${at(id)}`, { method: 'DELETE' }),
-  review: (eventId: string, review: Review) => call<{ eventId: string; review: Review }>(`/api/reviews/${at(eventId)}`, json('PUT', { review })),
+  review: (eventId: string, rec: ReviewRecord) => call<ReviewRecord & { eventId: string }>(`/api/reviews/${at(eventId)}`, json('PUT', rec)),
   upload: (cameraId: string, file: File) => {
     const form = new FormData();
     form.set('cameraId', cameraId);

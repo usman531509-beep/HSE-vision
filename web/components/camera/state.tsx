@@ -7,7 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { cameraApi, type CameraData } from '@/lib/camera/api';
 import { PREVIEW_MESSAGE, uploadProblem } from '@/lib/camera/constants';
 import { sightingsOf } from '@/lib/camera/rules';
-import type { Camera, CameraEvent, GearSighting, Point, Review, Video } from '@/lib/camera/types';
+import type { Camera, CameraEvent, GearSighting, Point, ReviewRecord, Video } from '@/lib/camera/types';
 import { LoadPanel, Notice, PreviewBanner } from './status-panel';
 
 const POLL_MS = 1500;
@@ -23,7 +23,8 @@ interface CameraApi extends CameraData, Selection {
   selectCamera: (id: string) => void;
   selectVideo: (id: string) => void;
   selectEvent: (id: string | null) => void;
-  review: (eventId: string, r: Review) => void;
+  /** Saves a reviewer's decision (FR-D3); shown at once, put back if the server refuses it. */
+  review: (eventId: string, rec: ReviewRecord) => void;
   /** Resolves true when saved; on failure the reason is shown in the notice bar. */
   saveCamera: (c: Camera) => Promise<boolean>;
   addCamera: () => Promise<void>;
@@ -40,7 +41,7 @@ interface CameraApi extends CameraData, Selection {
 const Ctx = createContext<CameraApi | null>(null);
 const firstVideoOf = (videos: Video[], camId: string) => videos.filter((v) => v.cameraId === camId).at(-1)?.id ?? null;
 /** Review decisions minus those whose event id matches. */
-const dropReviews = (reviews: Record<string, Review>, match: (eventId: string) => boolean) =>
+const dropReviews = (reviews: Record<string, ReviewRecord>, match: (eventId: string) => boolean) =>
   Object.fromEntries(Object.entries(reviews).filter(([id]) => !match(id)));
 const isBusy = (v: Video) => (v.status === 'uploaded' || v.status === 'processing') && !v.id.startsWith('local-');
 
@@ -90,7 +91,13 @@ export function CameraProvider({ children }: { children: ReactNode }) {
   const sightings = useMemo<GearSighting[]>(() => (data?.videos ?? []).flatMap(sightingsOf), [data?.videos]);
 
   const events = useMemo<CameraEvent[]>(
-    () => (data?.events ?? []).map((e) => ({ ...e, review: data?.reviews[e.id] ?? 'needs_review' })),
+    () => (data?.events ?? []).map((e): CameraEvent => {
+      const r = data?.reviews[e.id];
+      // A reclassified event shows as its new type everywhere; the detected type stays for the record.
+      return r?.reclass && r.reclass !== e.type
+        ? { ...e, ...r, type: r.reclass, detectedType: e.type }
+        : { ...e, review: r?.review ?? 'needs_review', reason: r?.reason, mergedInto: r?.mergedInto, decidedAt: r?.decidedAt };
+    }),
     [data?.events, data?.reviews],
   );
 
@@ -108,18 +115,19 @@ export function CameraProvider({ children }: { children: ReactNode }) {
       selectCamera: (id) => setSel({ camId: id, videoId: firstVideoOf(data.videos, id), eventId: null }),
       selectVideo: (id) => setSel((s) => ({ ...s, videoId: id, eventId: null })),
       selectEvent: (id) => setSel((s) => ({ ...s, eventId: id })),
-      review: (eventId, r) => {
-        // Show the decision at once; put it back if the server refuses it.
+      review: (eventId, rec) => {
         const before = data.reviews[eventId];
-        const set = (value: Review | undefined) => patchData((d) => {
+        const set = (value: ReviewRecord | undefined) => patchData((d) => {
           const reviews = { ...d.reviews };
-          if (value && value !== 'needs_review') reviews[eventId] = value; else delete reviews[eventId];
+          if (value && (value.review !== 'needs_review' || value.reclass)) reviews[eventId] = value; else delete reviews[eventId];
           return { reviews };
         });
-        set(r);
+        set({ ...rec, decidedAt: new Date().toISOString() });
         // The preview keeps decisions for this visit only, so reviewing can still be tried out.
         if (data.readOnly) return;
-        cameraApi.review(eventId, r).catch((err: Error) => { set(before); fail('Review not saved')(err); });
+        cameraApi.review(eventId, rec)
+          .then(({ eventId: _id, ...saved }) => set(saved))
+          .catch((err: Error) => { set(before); fail('Review not saved')(err); });
       },
       saveCamera: async (c) => !previewOnly() && cameraApi.saveCamera(c)
         .then((saved) => { patchData((d) => ({ cameras: d.cameras.map((x) => (x.id === saved.id ? saved : x)) })); void reloadEvents(); return true; })
