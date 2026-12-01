@@ -23,7 +23,7 @@ TIMEOUT_S = float(os.environ.get("VISION_VLM_TIMEOUT", "120"))
 MAX_CHARS = 400
 
 PROMPT = (
-    "You are helping a safety reviewer at a petrol station or factory check a camera alert.\n"
+    "You are helping a safety reviewer at an industrial site check a camera alert.\n"
     "Rule that raised the alert: {label}.\n"
     "What the detector found: {detail}.\n"
     "The finding is outlined with a red box in the picture.\n"
