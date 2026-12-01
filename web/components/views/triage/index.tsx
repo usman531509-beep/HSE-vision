@@ -4,7 +4,7 @@
    use case, severity and status, with the selected event beside it to decide on. */
 import { useEffect, useMemo, useState } from 'react';
 import { EVENT, REVIEW } from '@/lib/camera/labels';
-import { dueAt, isOpen, queueOrder, SEVERITIES, SEVERITY, SEVERITY_OF, type Severity } from '@/lib/camera/triage';
+import { dueAt, isOpen, priority, priorityContexts, queueOrder, SEVERITIES, SEVERITY, SEVERITY_OF, type Severity } from '@/lib/camera/triage';
 import type { EventType, Review } from '@/lib/camera/types';
 import { useCamera } from '../../camera/state';
 import { BigStat } from '../../figures';
@@ -45,11 +45,13 @@ export function TriageView() {
     return (id: string) => byId.get(id);
   }, [videos]);
 
+  // Built from every event, so a filter never changes an event's history factor.
+  const contextOf = useMemo(() => priorityContexts(events, cameras, videoOf), [events, cameras, videoOf]);
   const queue = useMemo(() => queueOrder(events.filter((e) =>
     (status === 'all' || (status === 'open' ? isOpen(e) : e.review === status))
     && (severity === 'any' || SEVERITY_OF[e.type] === severity)
     && (!cameraId || e.cameraId === cameraId)
-    && (!type || e.type === type)), videoOf), [events, status, severity, cameraId, type, videoOf]);
+    && (!type || e.type === type)), videoOf, (e) => priority(e, contextOf(e))), [events, status, severity, cameraId, type, videoOf, contextOf]);
 
   const open = events.filter(isOpen);
   const late = open.filter((e) => dueAt(e, videoOf(e.videoId)) < now).length;
@@ -89,8 +91,8 @@ export function TriageView() {
         </label>
       </div>
       <div className="grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] items-start gap-4 max-nav:grid-cols-1">
-        <QueueCard queue={queue} selectedId={selected?.id ?? null} onPick={setPicked} now={now} videoOf={videoOf} />
-        {selected ? <EventPanel key={selected.id} event={selected} now={now} videoOf={videoOf} /> : null}
+        <QueueCard queue={queue} selectedId={selected?.id ?? null} onPick={setPicked} now={now} videoOf={videoOf} contextOf={contextOf} />
+        {selected ? <EventPanel key={selected.id} event={selected} now={now} videoOf={videoOf} context={contextOf(selected)} /> : null}
       </div>
     </>
   );

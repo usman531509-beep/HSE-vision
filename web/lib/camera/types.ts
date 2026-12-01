@@ -5,7 +5,14 @@ export type Gear = 'helmet' | 'vest' | 'gloves' | 'hairnet' | 'mask';
 /** Petrol-station SOP rules the vision service checks; a broken rule becomes an event of that type.
     Keep in step with RULES in vision-service/sop.py. */
 export type SopRule = 'tanker_moved' | 'no_extinguisher' | 'no_attendant' | 'no_cones' | 'no_vest' | 'fire_smoke' | 'smoking' | 'spill';
-export type EventType = 'restricted_zone_entry' | 'possible_missing_ppe' | SopRule;
+/** What a drawn area is (FR-B2). restricted, tank_area and generator raise an event when a person walks in;
+    decant (the tanker unloading bay) and pump_island only add context to events inside them. Labels in labels.ts. */
+export type ZoneKind = 'restricted' | 'decant' | 'pump_island' | 'tank_area' | 'generator';
+/** Event types raised by a person entering an area of a kind that forbids it (ENTRY_EVENT in rules.ts). */
+export type EntryEvent = 'restricted_zone_entry' | 'tank_area_entry' | 'generator_entry';
+export type EventType = EntryEvent | 'possible_missing_ppe' | SopRule;
+/** How much a camera's site raises or lowers its events' priority (FR-C3); factors in triage.ts. */
+export type SiteRisk = 'low' | 'normal' | 'high';
 /** A reviewer's decision (FR-D3). confirmed = Accepted, false_alarm = Rejected (with a reason), merged = a duplicate
     of another event, escalated = handed up. Stored values; labels are in labels.ts. */
 export type Review = 'needs_review' | 'confirmed' | 'false_alarm' | 'escalated' | 'merged';
@@ -37,9 +44,11 @@ export interface Camera {
   confirmFrames: number;
   /** Live stream address (RTSP, from a DVR/NVR channel or OBS; see stream.ts); empty when not connected. Masked in browsers. */
   streamUrl: string;
+  /** Risk of the site this camera watches; scales its events' triage priority (FR-C3). */
+  siteRisk: SiteRisk;
 }
 
-export interface Zone { id: string; cameraId: string; name: string; points: Point[] }
+export interface Zone { id: string; cameraId: string; name: string; kind: ZoneKind; points: Point[] }
 
 /** A box in video pixels: x, y, w, h. */
 export type Box = [number, number, number, number];

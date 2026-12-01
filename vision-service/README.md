@@ -113,6 +113,32 @@ analyse that stream:
 **Speed:** on a laptop CPU (Intel i7, 2018) one or two cameras work; four make every check slow. For more, use a
 machine with an NVIDIA GPU.
 
+## AI description of events (optional, FR-C1)
+
+With a local vision-language model (VLM) served by [Ollama](https://ollama.com), the service writes one or two plain
+sentences about each event's key frame (`vlm.py`), for example "A person without a vest stands next to the tanker's
+rear valve." The triage console and Recorded analysis show it as **AI description**, marked as AI-written, beside the
+rule's own description. It is a reviewer's aid only: the rules decide what is an event. Off unless both variables
+below are set; nothing leaves the machine.
+
+1. Install Ollama (`brew install ollama` on macOS, or the installer from ollama.com) and start it: `ollama serve`.
+2. Pull a small model: `ollama pull moondream` (about 1.7 GB). `llava` (about 4.7 GB) describes more but is slower.
+3. Start this service with:
+
+   ```bash
+   export VISION_VLM_URL=http://127.0.0.1:11434
+   export VISION_VLM_MODEL=moondream
+   ```
+
+How it runs: after an event's key frame and clip are written, the evidence worker sends the frame with the rule name
+and what was detected to Ollama's `/api/generate` and saves the answer as `<video dir>/events/<name>.txt`. Evidence
+is made one event at a time, so the description comes last and never holds up clips.
+
+**CPU time:** `moondream` takes roughly 5 to 20 s per event on a recent laptop CPU (Apple M-series is faster), `llava`
+30 to 60 s; a GPU makes either near-instant. A busy live camera can raise many events, so on a CPU-only machine
+prefer `moondream`, or leave this off. If Ollama is down, slow (over `VISION_VLM_TIMEOUT`) or answers with an error,
+the event simply has no AI description; the failure is logged and evidence is unaffected.
+
 ## Connecting cameras
 
 Two sources, both RTSP:
@@ -179,6 +205,9 @@ The model weights (`yolo11s.pt`, about 20 MB, and the gear model, 45 MB) downloa
 | `VISION_SOP_LIVE_FPS` | `1` | this service: SOP checks per second on a live stream, at most (see SOP speed) |
 | `VISION_STREAMS_FILE` | `streams.json` | this service: where running live streams are saved |
 | `VISION_OUTAGES_FILE` | `outages.jsonl` | this service: camera connection log |
+| `VISION_VLM_URL` | unset (off) | this service: Ollama server for AI descriptions, e.g. `http://127.0.0.1:11434` |
+| `VISION_VLM_MODEL` | unset (off) | this service: Ollama model for AI descriptions, e.g. `moondream` or `llava` |
+| `VISION_VLM_TIMEOUT` | `120` | this service: seconds to wait for one AI description before giving up |
 | `VISION_SERVICE_URL` | `http://127.0.0.1:8001` | the web app, if the service runs elsewhere |
 | `CAMERA_APP_URL` | the address the upload came in on | the web app: where this service can reach it for the callback, if different |
 | `CAMERA_DATA_DIR` | `web/data` | the web app: database and uploads. Both processes must see the same paths |

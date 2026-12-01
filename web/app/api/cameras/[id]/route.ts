@@ -21,14 +21,14 @@ export const PUT = handler(async (request: Request, ctx: RouteContext<'/api/came
   return Response.json({ ...saved, streamUrl: maskStreamUrl(saved.streamUrl) });
 }, { write: true });
 
-/** Deletes an empty camera. Refused while it still has videos or restricted areas, or if it is the last camera. */
+/** Deletes an empty camera. Refused while it still has videos or areas, or if it is the last camera. */
 export const DELETE = handler(async (request: Request, ctx: RouteContext<'/api/cameras/[id]'>) => {
   const { id } = await ctx.params;
   if (!getCamera(id)) return problem(404, `Camera ${id} does not exist.`);
   if (countCameras() <= 1) return problem(409, 'Keep at least one camera. Add another camera before deleting this one.');
   const { videos, zones } = cameraUsage(id);
   if (videos || zones) {
-    const parts = [videos && `${videos} ${videos === 1 ? 'video' : 'videos'}`, zones && `${zones} restricted ${zones === 1 ? 'area' : 'areas'}`].filter(Boolean);
+    const parts = [videos && `${videos} ${videos === 1 ? 'video' : 'videos'}`, zones && `${zones} ${zones === 1 ? 'area' : 'areas'}`].filter(Boolean);
     return problem(409, `${id} still has ${parts.join(' and ')}. Delete ${videos + zones === 1 ? 'it' : 'them'} first.`);
   }
   const camera = getCamera(id);

@@ -133,6 +133,8 @@ class EvidenceItem(BaseModel):
     t: float = Field(ge=0)
     box: list[int] | None = Field(default=None, min_length=4, max_length=4)
     label: str = Field(default="", max_length=80)
+    # What the rules found, in words (the event description); given to the local VLM, if configured (FR-C1).
+    detail: str = Field(default="", max_length=300)
 
 
 class EvidenceIn(BaseModel):

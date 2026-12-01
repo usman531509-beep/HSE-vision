@@ -7,8 +7,9 @@ import type { Box, DetectedEvent, Video } from '../camera/types';
 import { getVideo, listEvents, UPLOAD_DIR } from './camera-db';
 import { service } from './vision';
 
-export type EvidenceKind = 'clip' | 'frame';
-const EXT: Record<EvidenceKind, string> = { clip: 'mp4', frame: 'jpg' };
+/** note: the local VLM's plain description of the key frame (FR-C1); only there when the vision service has one. */
+export type EvidenceKind = 'clip' | 'frame' | 'note';
+const EXT: Record<EvidenceKind, string> = { clip: 'mp4', frame: 'jpg', note: 'txt' };
 
 /** An event's evidence file name: its id, with anything outside [A-Za-z0-9_-] replaced (ids contain ':' and spaces). */
 const evidenceName = (eventId: string) => eventId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120);
@@ -35,7 +36,7 @@ export async function requestEvidence(videoId: string): Promise<void> {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         video_dir: path.join(/*turbopackIgnore: true*/ UPLOAD_DIR, videoId),
-        items: events.map((e) => ({ name: evidenceName(e.id), t: e.t, box: boxFor(e, video), label: EVENT[e.type].label })),
+        items: events.map((e) => ({ name: evidenceName(e.id), t: e.t, box: boxFor(e, video), label: EVENT[e.type].label, detail: e.description })),
       }),
     });
     if (!res.ok && res.status !== 400) console.error(`[camera] evidence for ${videoId}: vision service answered ${res.status}`);

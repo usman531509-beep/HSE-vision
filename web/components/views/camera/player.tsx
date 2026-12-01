@@ -14,7 +14,7 @@ import { UploadButton } from './upload-button';
 import { useVideoTime } from './use-video-time';
 
 const SKIP_S = 5;
-const LAYERS = [['boxes', 'Boxes'], ['zones', 'Restricted areas'], ['ids', 'Labels']] as const;
+const LAYERS = [['boxes', 'Boxes'], ['zones', 'Areas'], ['ids', 'Labels']] as const;
 type Layer = (typeof LAYERS)[number][0];
 
 export const demoTag = 'inline-flex h-6 items-center rounded-[5px] bg-lime px-2.5 text-[10.5px] font-semibold tracking-wide text-lime-ink';

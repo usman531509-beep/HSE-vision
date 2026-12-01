@@ -1,8 +1,14 @@
 /* The "Rules" step of the pipeline: turns person tracks, gear verdicts, SOP findings and the camera's set-up into events.
    Runs on the server (lib/server/camera-db.ts) after analysis and whenever a camera, area or gear rule changes. */
-import { EVENT, GEAR_LABEL } from './labels';
-import { footPoint, insidePolygon } from './geometry';
-import type { Camera, GearSighting, RawEvent, Video, Zone } from './types';
+import { EVENT, GEAR_LABEL, ZONE_KIND } from './labels';
+import { boxOf, footPoint, insidePolygon } from './geometry';
+import type { Camera, EntryEvent, GearSighting, Point, RawEvent, Video, Zone, ZoneKind } from './types';
+
+/** FR-B2: the event a person walking into an area of each kind raises. Kinds left out (decant bay, pump island) are
+    places people belong, so they raise nothing themselves; they only add context to events inside them. */
+export const ENTRY_EVENT: Partial<Record<ZoneKind, EntryEvent>> = {
+  restricted: 'restricted_zone_entry', tank_area: 'tank_area_entry', generator: 'generator_entry',
+};
 
 interface Run { start: number; confs: number[]; lastSeen: number }
 
@@ -53,12 +59,16 @@ export function buildEvents(video: Video, camera: Camera, zones: Zone[]): RawEve
   const frameOf = (t: number) => Math.round(t * video.fps);
   const events: RawEvent[] = [];
 
-  for (const zone of zones.filter((z) => z.cameraId === camera.id && z.points.length >= 3)) {
+  const camZones = zones.filter((z) => z.cameraId === camera.id && z.points.length >= 3);
+  for (const zone of camZones) {
+    const type = ENTRY_EVENT[zone.kind];
+    if (!type) continue;
     for (const [trackId, runs] of zoneRuns(video, zone, minSamples)) {
       runs.forEach((run, n) => {
+        // Every entry kind keeps the ":zone:<zone id>:" id, which deleting an area relies on to drop its reviews.
         const id = `${video.id}:zone:${zone.id}:${trackId}:${n}`;
         events.push({
-          id, cameraId: camera.id, videoId: video.id, type: 'restricted_zone_entry',
+          id, cameraId: camera.id, videoId: video.id, type,
           description: `person-${trackId} entered ${zone.name}`,
           t: run.start, frame: frameOf(run.start), confidence: round2(avg(run.confs)), trackId, zoneId: zone.id,
         });
@@ -89,5 +99,22 @@ export function buildEvents(video: Video, camera: Camera, zones: Zone[]): RawEve
     });
   }
 
-  return events.sort((a, b) => a.t - b.t);
+  const context = camZones.filter((z) => !ENTRY_EVENT[z.kind]);
+  return events.map((e) => withContext(e, video, context)).sort((a, b) => a.t - b.t);
+}
+
+/** Where on the floor an event happened: the bottom centre of its SOP box, or the feet of its tracked person. */
+function whereOf(e: RawEvent, video: Video): Point | undefined {
+  if (e.box) return { x: e.box[0] + e.box[2] / 2, y: e.box[1] + e.box[3] };
+  const b = video.tracks ? boxOf(video.tracks, e.trackId, e.t) : undefined;
+  return b ? footPoint(b) : undefined;
+}
+
+/** Names the context areas (decant bay, pump island) an event happened in, so a reviewer judging, say, a missing vest
+    knows it was in the unloading bay while the tanker was there. */
+function withContext(e: RawEvent, video: Video, contextZones: Zone[]): RawEvent {
+  const at = whereOf(e, video);
+  const inside = at ? contextZones.filter((z) => insidePolygon(at, z.points)) : [];
+  if (!inside.length) return e;
+  return { ...e, description: `${e.description}, inside ${inside.map((z) => `${z.name} (${ZONE_KIND[z.kind].label.toLowerCase()})`).join(' and ')}` };
 }
