@@ -12,6 +12,7 @@ import type { Tone } from '@/lib/data';
 import { useCamera } from '../../camera/state';
 import { btn, Card, Chip, cx, Icon, meta } from '../../ui';
 import { LivePanel } from './live-panel';
+import { OutageLog } from './outage-log';
 
 const STATE: Record<LiveStatus['state'], { label: string; tone: Tone }> = {
   live: { label: 'Live', tone: 'low' },
@@ -37,7 +38,7 @@ function useLiveStatus(cameraId: string, onClip: () => void): LiveStatus | null 
         if (s.lastClipAt && lastClip.current && s.lastClipAt !== lastClip.current) clipRef.current();
         lastClip.current = s.lastClipAt;
       })
-      .catch((err: Error) => { if (!stopped) setStatus({ state: 'error', error: err.message, people: 0, fps: 0, clipsSent: 0, lastClipAt: null, clipsWaiting: 0, sop: null }); });
+      .catch((err: Error) => { if (!stopped) setStatus({ state: 'error', error: err.message, people: 0, fps: 0, clipsSent: 0, lastClipAt: null, clipsWaiting: 0, downSince: null, outagesLastDay: 0, sop: null }); });
     void poll();
     const timer = setInterval(poll, STREAM.pollMs);
     return () => { stopped = true; clearInterval(timer); };
@@ -93,6 +94,7 @@ function LiveTile({ camera, onOpen }: { camera: Camera; onOpen: (cameraId: strin
         {liveEvents.length ? (
           <button type="button" className={cx(btn('light', 'sm'), 'self-start')} onClick={() => onOpen(camera.id)}>Review live events</button>
         ) : null}
+        {status ? <OutageLog cameraId={camera.id} downSince={status.downSince} lastDay={status.outagesLastDay} /> : null}
       </figcaption>
     </figure>
     {live ? <LivePanel sop={status.sop} /> : null}

@@ -118,9 +118,16 @@ export interface LiveStatus {
   lastClipAt: string | null;
   /** Clips the vision service is holding because it could not reach this app; sent when it can (FR-B5). */
   clipsWaiting: number;
+  /** Start of the outage going on now (ISO), or null when the camera is sending (FR-A3). */
+  downSince: string | null;
+  /** Ended outages in the last 24 hours. */
+  outagesLastDay: number;
   /** The last station SOP check; null when the SOP models are not installed or no check has run yet. */
   sop: LiveSop | null;
 }
+
+/** A time a camera stopped sending pictures, from the vision service's outage log (FR-A3). */
+export interface Outage { start: string; end: string; seconds: number; reason: string }
 
 /** One class the SOP models found on the last live check (vision-service/sop.py class names). */
 export interface LiveDetection { name: string; conf: number }

@@ -104,6 +104,9 @@ analyse that stream:
   sent again every 30 s, oldest first (`outbox.py`). Pending clips survive a restart; after 7 days they are deleted so
   the disk cannot fill. The Live tab shows how many are waiting.
 - Running streams are saved to `streams.json` and restart with the service; a lost camera connection is retried every 5 s.
+- **Connection log (FR-A3):** every time a camera stops sending pictures is written to `outages.jsonl` when it comes
+  back (start, end, seconds, reason; `outages.py`), on this machine so nothing is missed while the web app is down.
+  `GET /streams/{id}/outages` reads it; the Live tab shows it under each camera.
   The file holds DVR passwords, so it is git-ignored. Keep it on the analysis machine only. The web app never sends
   the password to a browser.
 
@@ -175,6 +178,7 @@ The model weights (`yolo11s.pt`, about 20 MB, and the gear model, 45 MB) downloa
 | `VISION_SOP_FPS` | `1` | this service: SOP checks per second of an uploaded video |
 | `VISION_SOP_LIVE_FPS` | `1` | this service: SOP checks per second on a live stream, at most (see SOP speed) |
 | `VISION_STREAMS_FILE` | `streams.json` | this service: where running live streams are saved |
+| `VISION_OUTAGES_FILE` | `outages.jsonl` | this service: camera connection log |
 | `VISION_SERVICE_URL` | `http://127.0.0.1:8001` | the web app, if the service runs elsewhere |
 | `CAMERA_APP_URL` | the address the upload came in on | the web app: where this service can reach it for the callback, if different |
 | `CAMERA_DATA_DIR` | `web/data` | the web app: database and uploads. Both processes must see the same paths |

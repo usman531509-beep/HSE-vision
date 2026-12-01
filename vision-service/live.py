@@ -24,6 +24,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+import outages
 import outbox
 import pipeline
 import ppe
@@ -250,6 +251,8 @@ class Status:
     clips_sent: int = 0
     last_clip_at: str | None = None
     clips_waiting: int = 0              # clips kept here because the web app could not be reached (outbox.py)
+    down_since: str | None = None       # start of the outage going on now (outages.py), or None
+    outages_last_day: int = 0
     sop: dict | None = None             # the last SOP check (sop.Observer.snapshot), for the live view's side panel
 
 
@@ -266,6 +269,8 @@ class Stream:
         self._frame_at = 0.0
         self._segment: _Segment | None = None
         self._segment_lock = threading.Lock()   # the SOP thread adds events to the clip the analysis thread may be closing
+        self.outage = outages.Tracker(cfg.camera_id)
+        self.status.outages_last_day = outages.count_last_day(cfg.camera_id)
         self._thread = threading.Thread(target=self._run, daemon=True, name=f"live-{cfg.camera_id}")
 
     def start(self) -> None:
@@ -285,6 +290,10 @@ class Stream:
             except Exception:
                 log.exception("stream %s crashed", self.cfg.camera_id)
                 self.status.state, self.status.error = "error", "Live analysis failed on the server. Check the vision service log."
+            if self._stop.is_set():
+                break   # stopped on purpose (address changed or cleared): not an outage
+            self.outage.down(self.status.error or "Connection lost")
+            self.status.down_since = self.outage.down_since
             self.status.people, self.status.sop = 0, None
             self._stop.wait(RETRY_S)
 
@@ -364,6 +373,9 @@ class Stream:
                 segment.add(frame, boxes)
                 self._boxes = boxes
                 self.status.state, self.status.people = "live", len(boxes)
+                if self.outage.down_since:   # back after an outage: log it
+                    self.outage.up()
+                    self.status.down_since, self.status.outages_last_day = None, outages.count_last_day(self.cfg.camera_id)
                 if segment.seconds >= SEGMENT_S:
                     self.status.fps = round(len(segment.raw) / max(0.001, time.monotonic() - segment.wall_start), 1)
                     with self._segment_lock:

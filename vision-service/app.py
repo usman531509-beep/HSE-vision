@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 
 import evidence
 import live
+import outages
 import pipeline
 
 log = logging.getLogger("vision")
@@ -211,6 +212,14 @@ def stream_status(camera_id: str) -> dict:
     if stream is None:
         raise HTTPException(404, "Live analysis is not running for this camera.")
     return stream.status.__dict__
+
+
+@app.get("/streams/{camera_id}/outages")
+def stream_outages(camera_id: str) -> list[dict]:
+    """A camera's ended outages, newest first (FR-A3). Answers even when the camera is not running now."""
+    if not re.match(CAMERA_ID, camera_id):
+        raise HTTPException(400, "Unsupported camera id.")
+    return outages.recent(camera_id)
 
 
 @app.get("/streams/{camera_id}/live.mjpg")

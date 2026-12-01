@@ -3,13 +3,13 @@
 import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { SPRITE } from '../camera/constants';
-import type { Camera, GearCheck, LiveRule, LiveSop, LiveStatus, SopCheck, SopRule, Tracks } from '../camera/types';
+import type { Camera, GearCheck, LiveRule, LiveSop, LiveStatus, Outage, SopCheck, SopRule, Tracks } from '../camera/types';
 import { assetUrl, uploadDir } from './analysis';
 import { countEvents, deleteVideo, getVideo, insertVideo, updateVideo, UPLOAD_DIR } from './camera-db';
 import { requestEvidence } from './evidence';
 import { appUrl, service, SERVICE_DOWN, SERVICE_URL, serviceError } from './vision';
 
-const OFF: LiveStatus = { state: 'off', error: null, people: 0, fps: 0, clipsSent: 0, lastClipAt: null, clipsWaiting: 0, sop: null };
+const OFF: LiveStatus = { state: 'off', error: null, people: 0, fps: 0, clipsSent: 0, lastClipAt: null, clipsWaiting: 0, downSince: null, outagesLastDay: 0, sop: null };
 
 /** The vision service's SOP snapshot (snake_case) in the app's shape. */
 interface ServiceSop {
@@ -70,15 +70,22 @@ export async function streamStatus(cameraId: string): Promise<LiveStatus> {
     if (!res.ok) return { ...OFF, state: 'error', error: await serviceError(res, 'Could not read the live status.') };
     const s = (await res.json()) as {
       state: LiveStatus['state']; error: string | null; people: number; fps: number; clips_sent: number; last_clip_at: string | null;
-      clips_waiting?: number; sop?: ServiceSop | null;
+      clips_waiting?: number; down_since?: string | null; outages_last_day?: number; sop?: ServiceSop | null;
     };
     return {
       state: s.state, error: s.error, people: s.people, fps: s.fps, clipsSent: s.clips_sent, lastClipAt: s.last_clip_at,
-      clipsWaiting: s.clips_waiting ?? 0, sop: toLiveSop(s.sop),
+      clipsWaiting: s.clips_waiting ?? 0, downSince: s.down_since ?? null, outagesLastDay: s.outages_last_day ?? 0, sop: toLiveSop(s.sop),
     };
   } catch {
     return { ...OFF, state: 'error', error: SERVICE_DOWN };
   }
+}
+
+/** A camera's ended outages, newest first (FR-A3). Throws when the vision service cannot be reached. */
+export async function streamOutages(cameraId: string): Promise<Outage[]> {
+  const res = await service(`${streamPath(cameraId)}/outages`);
+  if (!res.ok) throw new Error(await serviceError(res, 'Could not read the connection log.'));
+  return (await res.json()) as Outage[];
 }
 
 /** The annotated live picture (MJPEG), passed straight through. No timeout: it runs until the viewer leaves. */

@@ -1,5 +1,5 @@
 /* Browser-side client for the camera API (app/api). Every call throws an Error with a readable message on failure. */
-import type { Camera, DetectedEvent, LiveStatus, Point, Review, Video, Zone } from './types';
+import type { Camera, DetectedEvent, LiveStatus, Outage, Point, Review, Video, Zone } from './types';
 
 export interface CameraData {
   cameras: Camera[]; zones: Zone[]; videos: Video[]; reviews: Record<string, Review>;
@@ -55,6 +55,7 @@ export const cameraApi = {
   status: (id: string) => call<Video>(`/api/videos/${at(id)}/status`),
   testStream: (url: string, cameraId: string) => call<{ width: number; height: number }>('/api/streams/test', json('POST', { url, cameraId })),
   liveStatus: (cameraId: string) => call<LiveStatus>(`/api/cameras/${at(cameraId)}/live`),
+  outages: (cameraId: string) => call<Outage[]>(`/api/cameras/${at(cameraId)}/outages`),
   /** An event's key frame (boxed) or 10–20 s clip (FR-B4). 404 until the vision service has made it. */
   evidenceUrl: (videoId: string, eventId: string, kind: 'frame' | 'clip') => `/api/videos/${at(videoId)}/file?kind=event-${kind}&event=${at(eventId)}`,
   /** Address of the live picture, for an <img>. */
