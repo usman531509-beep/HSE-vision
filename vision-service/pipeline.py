@@ -1,5 +1,5 @@
 """Pipeline steps 1-4 for one uploaded video: normalise the clip, count frames, detect people (and cars, motorcycles
-and bottles) and their safety gear, track them, and check the petrol-station SOP rules (sop.py).
+and bottles) and their safety gear, track them, and run the add-on pack's checks, if one is on (packs.py).
 
 Writes into out_dir:  video.mp4 (1280x720, H.264, 25 fps)  poster.jpg  sprite.jpg
 Returns the tracks and gear verdicts the web app's rules engine turns into events, and the tracked objects for later rules.
@@ -19,8 +19,8 @@ from typing import Callable
 
 import cv2
 
+import packs
 import ppe
-import sop
 
 FRAME_W, FRAME_H, FPS = 1280, 720, 25
 KEEP_EVERY = 2          # store every 2nd frame; the web player blends between samples
@@ -33,8 +33,6 @@ PERSON = 0
 # Names are shared with TrackedObject in web/lib/camera/types.ts.
 OBJECTS = {2: "car", 3: "motorcycle", 39: "bottle"}
 CLASSES = [PERSON, *OBJECTS]
-# SOP checks per second of video. The ensemble is six models, so it samples far less often than person tracking.
-SOP_EVERY = max(1, round(FPS / float(os.environ.get("VISION_SOP_FPS", "1"))))
 
 
 class JobError(Exception):
@@ -171,17 +169,18 @@ def objects_result(raw_objects: list, fps: float) -> dict:
 
 
 def detect_and_track(video: Path, total_frames: int, progress: Progress, gear: ppe.GearVotes | None,
-                     rules: sop.Observer | None = None, sop_events: list | None = None) -> tuple[list, list]:
-    """Steps 3-4: person and object boxes per frame with ByteTrack IDs, plus gear finds on those people, plus SOP
-    events (appended to sop_events). Returns (people, objects), each [[seconds, boxes], ...] (see split_boxes)."""
+                     check: packs.Checker | None = None, check_events: list | None = None) -> tuple[list, list]:
+    """Steps 3-4: person and object boxes per frame with ByteTrack IDs, plus gear finds on those people, plus the
+    pack's events (appended to check_events). Returns (people, objects), each [[seconds, boxes], ...] (see split_boxes)."""
     # Gear is checked on kept frames only, so the boxes it is matched against are the stored ones.
     assert ppe.EVERY % KEEP_EVERY == 0
     results = _yolo().track(source=str(video), classes=CLASSES, conf=0.35, iou=0.5, tracker="bytetrack.yaml",
                             stream=True, verbose=False, persist=False)
+    check_every = max(1, round(FPS * check.interval_s)) if check else 0
     raw, raw_objects = [], []
     for i, r in enumerate(results):
-        if rules and i % SOP_EVERY == 0:
-            sop_events.extend({**e, "t": round(i / FPS, 2)} for e in rules.observe(i / FPS, r.orig_img))
+        if check and i % check_every == 0:
+            check_events.extend({**e, "t": round(i / FPS, 2)} for e in check.observe(i / FPS, r.orig_img))
         if i % 25 == 0:
             progress.percent = min(99.0, 100.0 * i / total_frames)
             progress.on_change(progress)
@@ -212,11 +211,6 @@ def clean_tracks(raw: list) -> tuple[list, dict[int, int]]:
     return [[t, sorted([renumber[b[0]], *b[1:]] for b in boxes if b[0] in renumber)] for t, boxes in raw], renumber
 
 
-def sop_result(ensemble: sop.Ensemble | None, events: list) -> dict:
-    """The SOP part of a result: which rules were checked, and the events confirmed (t = seconds into the clip)."""
-    return {"checked": ensemble.checked if ensemble else [], "events": events}
-
-
 def run(source: Path, out: Path, sprite: Sprite, max_seconds: float, progress: Progress) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     seconds = normalise(source, out, sprite, max_seconds)
@@ -225,15 +219,15 @@ def run(source: Path, out: Path, sprite: Sprite, max_seconds: float, progress: P
     progress.done(2)
     gear_model = _gear_model()
     votes = ppe.GearVotes(gear_model) if gear_model else None
-    ensemble = sop.load()
-    sop_events: list = []
-    raw, raw_objects = detect_and_track(out / "video.mp4", total, progress, votes, sop.Observer(ensemble) if ensemble else None, sop_events)
+    check = packs.checker(live=False)
+    check_events: list = []
+    raw, raw_objects = detect_and_track(out / "video.mp4", total, progress, votes, check, check_events)
     progress.done(3)
     frames, renumber = clean_tracks(raw)
     tracks = {"fps": FPS / KEEP_EVERY, "w": FRAME_W, "h": FRAME_H, "frames": frames}
     gear = {"checked": ppe.CHECKED, "sightings": votes.results(renumber)} if votes else {"checked": [], "sightings": []}
     result = {"duration_s": round(seconds, 2), "fps": FPS, "tracks": tracks, "objects": objects_result(raw_objects, tracks["fps"]),
-              "gear": gear, "sop": sop_result(ensemble, sop_events)}
+              "gear": gear, packs.KEY: check.result(check_events) if check else None}
     (out / "result.json").write_text(json.dumps(result, separators=(",", ":")), encoding="utf-8")
     progress.done(4)
     return result

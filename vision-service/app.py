@@ -1,6 +1,6 @@
-"""HSE vision service: runs person and safety-gear detection and tracking, and petrol-station SOP checks, for the
-web app, on uploaded videos (/jobs) and on live camera streams (/streams), and finds ONVIF cameras on the network
-(/discover).
+"""HSE vision service: runs person and safety-gear detection and tracking, plus an add-on pack's checks if one is on
+(packs.py: the petrol-station SOP pack), for the web app, on uploaded videos (/jobs) and on live camera streams
+(/streams), and finds ONVIF cameras on the network (/discover).
 
 Run:  uvicorn app:app --host 127.0.0.1 --port 8001
 The web app (web/lib/server/analysis.ts and live.ts) starts jobs and streams here and reads their progress.
@@ -25,6 +25,7 @@ import discover
 import evidence
 import live
 import outages
+import packs
 import pipeline
 
 log = logging.getLogger("vision")
@@ -104,8 +105,7 @@ threading.Thread(target=_worker, daemon=True, name="vision-worker").start()
 
 @app.get("/health")
 def health() -> dict:
-    return {"ok": True, "model": pipeline.MODEL, "gear_model": pipeline.ppe.MODEL_PATH.is_file(),
-            "sop_models": sorted(n for n in pipeline.sop.MODELS if (pipeline.sop.MODEL_DIR / f"{n}.onnx").is_file()), "queued": work.qsize()}
+    return {"ok": True, "model": pipeline.MODEL, "gear_model": pipeline.ppe.MODEL_PATH.is_file(), **packs.health(), "queued": work.qsize()}
 
 
 @app.post("/jobs", status_code=202)
@@ -227,7 +227,7 @@ def stream_status(camera_id: str) -> dict:
     stream = streams.get(camera_id)
     if stream is None:
         raise HTTPException(404, "Live analysis is not running for this camera.")
-    return stream.status.__dict__
+    return stream.status.as_dict()
 
 
 @app.get("/streams/{camera_id}/outages")

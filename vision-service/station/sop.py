@@ -1,6 +1,6 @@
 """Petrol-station SOP step: checks fuel-tanker unloading and site safety on sampled frames.
 
-Models: the team's YOLO26 specialist ensemble (hse_ml v1.0.0, 2026-11-27), exported to ONNX (see README, "SOP models").
+Models: the team's YOLO26 specialist ensemble (hse_ml v1.0.0, 2026-11-27), exported to ONNX (see README, "Station pack").
 Rules: hse_ml configs/sop_rules.yaml (PROPOSED, not the official station SOP), video mode of export/sop_pipeline/fast.py.
 Each rule is checked on every sample; a rule that is broken for its minimum time becomes one event. The state (is a
 tanker unloading, how long has a rule been broken) carries across live clips, so a 30 s rule works on 30 s clips.
@@ -21,7 +21,8 @@ import numpy as np
 
 log = logging.getLogger("vision")
 
-MODEL_DIR = Path(os.environ.get("VISION_SOP_MODELS", Path(__file__).parent / "models" / "sop"))
+# models/sop/ of the vision service (not inside this package), so the git-ignored model folder stays where it was.
+MODEL_DIR = Path(os.environ.get("VISION_SOP_MODELS", Path(__file__).resolve().parent.parent / "models" / "sop"))
 
 
 @dataclass(frozen=True)
@@ -33,7 +34,7 @@ class Spec:
 
 
 # Thresholds: best-F1 on each model's own validation split (hse_ml registry/models.yaml).
-# SHA-256: the exports made by export_sop.py on 2026-11-30 (ultralytics 8.4.219, torch 2.2.2, onnx 1.23.2). Another
+# SHA-256: the exports made by station/export_sop.py on 2026-11-30 (ultralytics 8.4.219, torch 2.2.2, onnx 1.23.2). Another
 # export gives other bytes, so share these files rather than re-exporting, or pin the new values.
 # detector_v4 replaces detector_v3; the step classifier (top-1 0.46) is not used: unloading is judged from a parked tanker.
 MODELS = {
