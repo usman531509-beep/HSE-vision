@@ -4,10 +4,10 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { DEMO } from '../camera/demo';
-import { EVENT_MERGE_WINDOW_S } from '../camera/constants';
+import { CHECK_FPS, EVENT_MERGE_WINDOW_S } from '../camera/constants';
 import { mergeRepeats, type Occurrence } from '../camera/merge';
 import { buildEvents } from '../camera/rules';
-import type { Box, Camera, DetectedEvent, EventType, Gear, GearCheck, Point, Processing, Review, ReviewRecord, SopCheck, Tracks, Video, Zone } from '../camera/types';
+import type { Box, Camera, DetectedEvent, EventType, Gear, GearCheck, ObjectTracks, Point, Processing, Review, ReviewRecord, SopCheck, Tracks, Video, Zone } from '../camera/types';
 
 export const DATA_DIR = process.env.CAMERA_DATA_DIR ?? path.join(process.cwd(), 'data');
 export const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
@@ -16,7 +16,7 @@ const SCHEMA = `
 CREATE TABLE IF NOT EXISTS cameras (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, area TEXT NOT NULL DEFAULT '',
   required_gear TEXT NOT NULL DEFAULT '[]', confirm_frames INTEGER NOT NULL, sort INTEGER NOT NULL,
-  stream_url TEXT NOT NULL DEFAULT ''
+  stream_url TEXT NOT NULL DEFAULT '', check_fps INTEGER NOT NULL DEFAULT ${CHECK_FPS.default}
 );
 CREATE TABLE IF NOT EXISTS zones (
   id TEXT PRIMARY KEY, camera_id TEXT NOT NULL REFERENCES cameras(id), name TEXT NOT NULL, points TEXT NOT NULL
@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS videos (
   id TEXT PRIMARY KEY, camera_id TEXT NOT NULL REFERENCES cameras(id), file_name TEXT NOT NULL,
   src TEXT NOT NULL DEFAULT '', poster TEXT, sprite TEXT, recorded_at TEXT NOT NULL,
   duration_s REAL NOT NULL DEFAULT 0, fps REAL NOT NULL DEFAULT 25, status TEXT NOT NULL,
-  progress INTEGER NOT NULL DEFAULT 0, error TEXT, tracks TEXT, credit TEXT, created_at TEXT NOT NULL, gear TEXT, sop TEXT
+  progress INTEGER NOT NULL DEFAULT 0, error TEXT, tracks TEXT, credit TEXT, created_at TEXT NOT NULL, gear TEXT, sop TEXT, objects TEXT
 );
 CREATE TABLE IF NOT EXISTS reviews (
   event_id TEXT PRIMARY KEY, review TEXT NOT NULL, updated_at TEXT NOT NULL, reason TEXT, reclass TEXT, merged_into TEXT
@@ -46,10 +46,10 @@ const WANT_READ_ONLY = process.env.CAMERA_STORAGE ? process.env.CAMERA_STORAGE =
 
 // One connection per server process; dev hot reloads reuse it instead of opening a new one each time.
 // Rename the key whenever the stored shape changes, or a running dev server would hand back the old object.
-const holder = globalThis as unknown as { cameraStoreV8?: { conn: DatabaseSync; readOnly: boolean } };
+const holder = globalThis as unknown as { cameraStoreV9?: { conn: DatabaseSync; readOnly: boolean } };
 
 function open(): { conn: DatabaseSync; readOnly: boolean } {
-  if (holder.cameraStoreV8) return holder.cameraStoreV8;
+  if (holder.cameraStoreV9) return holder.cameraStoreV9;
   let conn: DatabaseSync;
   let readOnly = WANT_READ_ONLY;
   try {
@@ -68,8 +68,8 @@ function open(): { conn: DatabaseSync; readOnly: boolean } {
   else upgrade(conn);
   // Events are derived data: rebuilding them on start keeps them in step after any rules-code change.
   refreshEvents(conn, {});
-  holder.cameraStoreV8 = { conn, readOnly };
-  return holder.cameraStoreV8;
+  holder.cameraStoreV9 = { conn, readOnly };
+  return holder.cameraStoreV9;
 }
 
 /** Brings a database made by an older version up to date. */
@@ -83,6 +83,8 @@ function upgrade(conn: DatabaseSync): void {
     }
     if (!has('cameras', 'stream_url')) conn.exec("ALTER TABLE cameras ADD COLUMN stream_url TEXT NOT NULL DEFAULT ''");
     if (!has('videos', 'sop')) conn.exec('ALTER TABLE videos ADD COLUMN sop TEXT');
+    if (!has('cameras', 'check_fps')) conn.exec(`ALTER TABLE cameras ADD COLUMN check_fps INTEGER NOT NULL DEFAULT ${CHECK_FPS.default}`);
+    if (!has('videos', 'objects')) conn.exec('ALTER TABLE videos ADD COLUMN objects TEXT');
     if (!has('events', 'box')) conn.exec('ALTER TABLE events ADD COLUMN box TEXT');
     if (!has('events', 'repeats')) conn.exec('ALTER TABLE events ADD COLUMN repeats INTEGER NOT NULL DEFAULT 1');
     for (const col of ['reason', 'reclass', 'merged_into']) if (!has('reviews', col)) conn.exec(`ALTER TABLE reviews ADD COLUMN ${col} TEXT`);
@@ -114,6 +116,7 @@ const str = (v: Row[string]) => (v === null ? undefined : String(v));
 const toCamera = (r: Row): Camera => ({
   id: String(r.id), name: String(r.name), area: String(r.area),
   requiredGear: JSON.parse(String(r.required_gear)) as Gear[], confirmFrames: Number(r.confirm_frames), streamUrl: String(r.stream_url ?? ''),
+  checkFps: Number(r.check_fps ?? CHECK_FPS.default),
 });
 const toZone = (r: Row): Zone => ({ id: String(r.id), cameraId: String(r.camera_id), name: String(r.name), points: JSON.parse(String(r.points)) as Point[] });
 const toVideo = (r: Row): Video => ({
@@ -121,6 +124,7 @@ const toVideo = (r: Row): Video => ({
   poster: str(r.poster), sprite: str(r.sprite), recordedAt: String(r.recorded_at), startedAt: new Date(startedAt(r)).toISOString(),
   durationS: Number(r.duration_s), fps: Number(r.fps), status: String(r.status) as Processing, progress: Number(r.progress),
   error: str(r.error), tracks: r.tracks ? (JSON.parse(String(r.tracks)) as Tracks) : undefined,
+  objects: r.objects ? (JSON.parse(String(r.objects)) as ObjectTracks) : undefined,
   gear: r.gear ? (JSON.parse(String(r.gear)) as GearCheck) : undefined, sop: r.sop ? (JSON.parse(String(r.sop)) as SopCheck) : undefined,
   credit: str(r.credit),
 });
@@ -212,19 +216,19 @@ export function createCamera(): Camera {
   let n = 20;
   while (ids.has(`CAM ${n}`)) n++;
   const { sort } = conn.prepare('SELECT COALESCE(MAX(sort), -1) + 1 AS sort FROM cameras').get() as { sort: number };
-  const cam: Camera = { id: `CAM ${n}`, name: `New camera ${ids.size + 1}`, area: '', requiredGear: [], confirmFrames: 12, streamUrl: '' };
+  const cam: Camera = { id: `CAM ${n}`, name: `New camera ${ids.size + 1}`, area: '', requiredGear: [], confirmFrames: 12, streamUrl: '', checkFps: CHECK_FPS.default };
   insertCamera(conn, cam, sort);
   return cam;
 }
 
 function insertCamera(conn: DatabaseSync, c: Camera, sort: number): void {
-  conn.prepare('INSERT INTO cameras (id, name, area, required_gear, confirm_frames, sort, stream_url) VALUES (?,?,?,?,?,?,?)')
-    .run(c.id, c.name, c.area, JSON.stringify(c.requiredGear), c.confirmFrames, sort, c.streamUrl);
+  conn.prepare('INSERT INTO cameras (id, name, area, required_gear, confirm_frames, sort, stream_url, check_fps) VALUES (?,?,?,?,?,?,?,?)')
+    .run(c.id, c.name, c.area, JSON.stringify(c.requiredGear), c.confirmFrames, sort, c.streamUrl, c.checkFps);
 }
 
 export function updateCamera(c: Camera): Camera | undefined {
-  const res = db().prepare('UPDATE cameras SET name = ?, area = ?, required_gear = ?, confirm_frames = ?, stream_url = ? WHERE id = ?')
-    .run(c.name, c.area, JSON.stringify(c.requiredGear), c.confirmFrames, c.streamUrl, c.id);
+  const res = db().prepare('UPDATE cameras SET name = ?, area = ?, required_gear = ?, confirm_frames = ?, stream_url = ?, check_fps = ? WHERE id = ?')
+    .run(c.name, c.area, JSON.stringify(c.requiredGear), c.confirmFrames, c.streamUrl, c.checkFps, c.id);
   if (!res.changes) return undefined;
   refreshEvents(db(), { cameraId: c.id });
   return c;
@@ -310,12 +314,12 @@ export function insertVideo(v: Video, createdAt: string = new Date().toISOString
 }
 
 /** Fields the analysis can change on a video. */
-export type VideoPatch = Partial<Pick<Video, 'src' | 'poster' | 'sprite' | 'durationS' | 'fps' | 'status' | 'progress' | 'error' | 'tracks' | 'gear' | 'sop'>>;
+export type VideoPatch = Partial<Pick<Video, 'src' | 'poster' | 'sprite' | 'durationS' | 'fps' | 'status' | 'progress' | 'error' | 'tracks' | 'objects' | 'gear' | 'sop'>>;
 const COLUMN: Record<keyof VideoPatch, string> = {
   src: 'src', poster: 'poster', sprite: 'sprite', durationS: 'duration_s', fps: 'fps', status: 'status', progress: 'progress', error: 'error', tracks: 'tracks', gear: 'gear',
-  sop: 'sop',
+  sop: 'sop', objects: 'objects',
 };
-const JSON_COLUMNS = new Set<keyof VideoPatch>(['tracks', 'gear', 'sop']);
+const JSON_COLUMNS = new Set<keyof VideoPatch>(['tracks', 'objects', 'gear', 'sop']);
 
 export function updateVideo(id: string, patch: VideoPatch): Video | undefined {
   const keys = Object.keys(patch) as (keyof VideoPatch)[];

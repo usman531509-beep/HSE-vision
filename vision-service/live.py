@@ -1,8 +1,9 @@
 """Live analysis of camera streams.
 
 For each camera: a reader thread keeps only the newest frame (so analysis never falls behind the camera), and an
-analysis thread checks LIVE_FPS frames a second for people, tracks them, checks gear once a second and keeps an
-annotated picture for the live view. A third thread checks the petrol-station SOP rules (sop.py) on the newest
+analysis thread checks the camera's check rate (StreamConfig.check_fps, LIVE_FPS when not set) of frames a second for
+people, cars, motorcycles and bottles, tracks them, checks gear once a second and keeps an annotated picture for the
+live view. A third thread checks the petrol-station SOP rules (sop.py) on the newest
 frame about once a second. Every SEGMENT_S seconds the frames so far become a clip in the same shape as
 an analysed upload (video.mp4, poster, sprite, result.json), and the web app is called back to import it.
 """
@@ -33,8 +34,9 @@ import sop
 log = logging.getLogger("vision")
 
 TORCH_THREADS = max(1, (os.cpu_count() or 4) // 4)   # per process; leaves cores for decoding and the SOP models
-LIVE_FPS = 3            # frames analysed per second; a laptop CPU keeps up with one camera at this rate
-GEAR_EVERY = LIVE_FPS   # gear once a second
+# Frames analysed per second for a camera that has no rate of its own (FR-A2). A laptop CPU keeps up with one camera
+# at 3, or about two at 1. Keep the default in step with CHECK_FPS in web/lib/camera/constants.ts.
+LIVE_FPS = float(os.environ.get("VISION_LIVE_FPS", "3"))
 VIEW_FPS = 10           # live picture frames a second: drawn from the newest camera frame, not the analysis rate
 SOP_FPS = float(os.environ.get("VISION_SOP_LIVE_FPS", "1"))   # SOP checks a second; six models, so a laptop CPU reaches about 1
 SEGMENT_S = float(os.environ.get("VISION_SEGMENT_SECONDS", "30"))
@@ -142,26 +144,38 @@ def test(url: str) -> dict:
     return {"ok": True, "width": w, "height": h}
 
 
-def _annotate(frame, boxes: list, sop_dets: list) -> bytes:
-    """The live-view picture: frame with person boxes and the latest SOP finds, as JPEG."""
+PERSON_COLOR = (119, 200, 53)
+OBJECT_COLOR = (230, 170, 60)   # BGR blue: objects are context, kept apart from people at a glance
+
+
+def _box(view, x: int, y: int, w: int, h: int, label: str, color: tuple) -> None:
+    cv2.rectangle(view, (x, y), (x + w, y + h), color, 2)
+    cv2.putText(view, label, (x + 3, y + 16) if y < 20 else (x, y - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1, cv2.LINE_AA)
+
+
+def _annotate(frame, boxes: list, objects: list, sop_dets: list) -> bytes:
+    """The live-view picture: frame with person and object boxes and the latest SOP finds, as JPEG."""
     view = frame.copy()
     sop.draw(view, sop_dets)
+    for tid, x, y, w, h, _, name in objects:
+        _box(view, x, y, w, h, f"{name} {tid}", OBJECT_COLOR)
     for tid, x, y, w, h, _ in boxes:
-        cv2.rectangle(view, (x, y), (x + w, y + h), (119, 200, 53), 2)
-        cv2.putText(view, f"person {tid}", (x + 3, y + 16) if y < 20 else (x, y - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (119, 200, 53), 1, cv2.LINE_AA)
+        _box(view, x, y, w, h, f"person {tid}", PERSON_COLOR)
     return cv2.imencode(".jpg", view, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
 
 
 class _Segment:
     """Frames and detections for one clip, written to disk as they arrive."""
 
-    def __init__(self, out_root: Path, gear_model, sop_checked: list[str]) -> None:
+    def __init__(self, out_root: Path, gear_model, sop_checked: list[str], gear_every: int) -> None:
         self.video_id = f"live-{uuid.uuid4().hex[:8]}"
         self.dir = out_root / self.video_id
         self.dir.mkdir(parents=True, exist_ok=True)
         self.started = datetime.now(timezone.utc)
         self.wall_start = time.monotonic()
         self.raw: list = []
+        self.raw_objects: list = []
+        self.gear_every = gear_every
         self.votes = ppe.GearVotes(gear_model) if gear_model else None
         self.sop_checked = sop_checked
         self.sop_events: list[dict] = []
@@ -189,12 +203,13 @@ class _Segment:
             self.encoder.stdin.write(self.last)
             self.written += 1
 
-    def add(self, frame, boxes: list) -> None:
+    def add(self, frame, boxes: list, objects: list) -> None:
         t = self.seconds
-        if self.votes and len(self.raw) % GEAR_EVERY == 0:
+        if self.votes and len(self.raw) % self.gear_every == 0:
             self.votes.observe(frame, boxes)
         self._fill_to(t)
         self.raw.append([round(t, 2), boxes])
+        self.raw_objects.append([round(t, 2), objects])
         self.last = frame.tobytes()
 
     def add_sop(self, events: list[dict], at: float) -> None:
@@ -214,10 +229,12 @@ class _Segment:
             shutil.rmtree(self.dir, ignore_errors=True)
             return None
         pipeline.thumbnails(self.dir / "video.mp4", self.dir, sprite, seconds)
+        # Samples per second actually achieved; the rules use it to turn confirmation time into samples.
+        sample_fps = round(len(self.raw) / seconds, 2)
         result = {
             "duration_s": round(seconds, 2), "fps": pipeline.FPS, "recorded_at": self.started.isoformat(),
-            # Samples per second actually achieved; the rules use it to turn confirmation time into samples.
-            "tracks": {"fps": round(len(self.raw) / seconds, 2), "w": pipeline.FRAME_W, "h": pipeline.FRAME_H, "frames": frames},
+            "tracks": {"fps": sample_fps, "w": pipeline.FRAME_W, "h": pipeline.FRAME_H, "frames": frames},
+            "objects": pipeline.objects_result(self.raw_objects, sample_fps),
             "gear": {"checked": ppe.CHECKED, "sightings": self.votes.results(renumber)} if self.votes else {"checked": [], "sightings": []},
             "sop": {"checked": self.sop_checked, "events": self.sop_events},
         }
@@ -240,6 +257,11 @@ class StreamConfig:
     out_root: str
     callback_url: str
     sprite: dict
+    check_fps: float | None = None      # frames checked a second (FR-A2); None: LIVE_FPS. Defaulted so older streams.json loads
+
+    @property
+    def rate(self) -> float:
+        return float(self.check_fps or LIVE_FPS)
 
 
 @dataclass
@@ -247,7 +269,9 @@ class Status:
     state: str = "connecting"           # connecting | live | error | stopped
     error: str | None = None
     people: int = 0
-    fps: float = 0.0                    # frames actually analysed per second; below LIVE_FPS means the machine is too slow
+    objects: dict[str, int] | None = None   # cars, motorcycles, bottles in view now, by name (pipeline.OBJECTS)
+    check_fps: float = 0.0              # the camera's configured check rate
+    fps: float = 0.0                    # frames actually analysed per second; below check_fps means the machine is too slow
     clips_sent: int = 0
     last_clip_at: str | None = None
     clips_waiting: int = 0              # clips kept here because the web app could not be reached (outbox.py)
@@ -256,13 +280,22 @@ class Status:
     sop: dict | None = None             # the last SOP check (sop.Observer.snapshot), for the live view's side panel
 
 
+def _count(objects: list) -> dict[str, int]:
+    """Objects in view by name, e.g. {"car": 2}."""
+    counts: dict[str, int] = {}
+    for *_, name in objects:
+        counts[name] = counts.get(name, 0) + 1
+    return counts
+
+
 class Stream:
     """Runs live analysis for one camera until stopped, reconnecting after failures."""
 
     def __init__(self, cfg: StreamConfig) -> None:
         self.cfg = cfg
-        self.status = Status()
+        self.status = Status(check_fps=cfg.rate)
         self._boxes: list = []                     # person boxes from the latest analysed frame
+        self._objects: list = []                   # object boxes from the latest analysed frame
         self._observer: sop.Observer | None = None  # its .latest holds the latest SOP finds
         self._stop = threading.Event()
         self._frame = None
@@ -294,7 +327,7 @@ class Stream:
                 break   # stopped on purpose (address changed or cleared): not an outage
             self.outage.down(self.status.error or "Connection lost")
             self.status.down_since = self.outage.down_since
-            self.status.people, self.status.sop = 0, None
+            self.status.people, self.status.objects, self.status.sop = 0, None, None
             self._stop.wait(RETRY_S)
 
     def _read(self, cap, done: threading.Event) -> None:
@@ -313,10 +346,12 @@ class Stream:
 
     def view_jpeg(self, frame) -> bytes:
         observer = self._observer
-        return _annotate(pipeline.letterbox(frame), self._boxes, observer.latest if observer else [])
+        return _annotate(pipeline.letterbox(frame), self._boxes, self._objects, observer.latest if observer else [])
 
     def _check_sop(self, observer: sop.Observer, done: threading.Event) -> None:
-        """SOP rules on the newest frame, about SOP_FPS times a second, timed by the real clock."""
+        """SOP rules on the newest frame, about SOP_FPS times a second (never more often than the camera's check rate),
+        timed by the real clock."""
+        interval = 1 / min(SOP_FPS, self.cfg.rate)
         while not done.is_set() and not self._stop.is_set():
             tick = time.monotonic()
             frame = self._frame
@@ -330,7 +365,7 @@ class Stream:
                 with self._segment_lock:
                     if self._segment is not None and events:
                         self._segment.add_sop(events, tick)
-            self._stop.wait(max(0.05, 1 / SOP_FPS - (time.monotonic() - tick)))
+            self._stop.wait(max(0.05, interval - (time.monotonic() - tick)))
 
     def _session(self) -> None:
         self.status.state, self.status.error = "connecting", None
@@ -342,13 +377,15 @@ class Stream:
         from ultralytics import YOLO
 
         torch.set_num_threads(TORCH_THREADS)
-        person = YOLO(pipeline.MODEL)  # one per stream: the tracker keeps state inside the model
+        detector = YOLO(pipeline.MODEL)  # one per stream: the tracker keeps state inside the model
         gear = ppe.load()
         ensemble = sop.load()
         observer = sop.Observer(ensemble) if ensemble else None
         checked = ensemble.checked if ensemble else []
         sprite = pipeline.Sprite(**self.cfg.sprite)
-        segment = _Segment(Path(self.cfg.out_root), gear, checked)
+        rate = self.cfg.rate
+        gear_every = max(1, round(rate))   # gear once a second
+        segment = _Segment(Path(self.cfg.out_root), gear, checked, gear_every)
         with self._segment_lock:
             self._segment = segment
         self._observer = observer
@@ -365,30 +402,27 @@ class Stream:
                     self._stop.wait(0.1)
                     continue
                 frame = pipeline.letterbox(frame)
-                r = person.track(frame, classes=[0], conf=0.35, iou=0.5, tracker="bytetrack.yaml", persist=True, verbose=False)[0]
-                boxes = []
-                if r.boxes is not None and r.boxes.id is not None:
-                    for (x1, y1, x2, y2), tid, c in zip(r.boxes.xyxy.tolist(), r.boxes.id.int().tolist(), r.boxes.conf.tolist()):
-                        boxes.append([tid, round(x1), round(y1), round(x2 - x1), round(y2 - y1), round(c, 2)])
-                segment.add(frame, boxes)
-                self._boxes = boxes
-                self.status.state, self.status.people = "live", len(boxes)
+                r = detector.track(frame, classes=pipeline.CLASSES, conf=0.35, iou=0.5, tracker="bytetrack.yaml", persist=True, verbose=False)[0]
+                boxes, objects = pipeline.split_boxes(r)
+                segment.add(frame, boxes, objects)
+                self._boxes, self._objects = boxes, objects
+                self.status.state, self.status.people, self.status.objects = "live", len(boxes), _count(objects)
                 if self.outage.down_since:   # back after an outage: log it
                     self.outage.up()
                     self.status.down_since, self.status.outages_last_day = None, outages.count_last_day(self.cfg.camera_id)
                 if segment.seconds >= SEGMENT_S:
                     self.status.fps = round(len(segment.raw) / max(0.001, time.monotonic() - segment.wall_start), 1)
                     with self._segment_lock:
-                        finished, segment = segment, _Segment(Path(self.cfg.out_root), gear, checked)
+                        finished, segment = segment, _Segment(Path(self.cfg.out_root), gear, checked, gear_every)
                         self._segment = segment
                     self._send(finished, sprite)
-                self._stop.wait(max(0.0, 1 / LIVE_FPS - (time.monotonic() - tick)))
+                self._stop.wait(max(0.0, 1 / rate - (time.monotonic() - tick)))
         finally:
             done.set()
             cap.release()
             with self._segment_lock:
                 self._segment = None
-            self._boxes, self._observer = [], None
+            self._boxes, self._objects, self._observer = [], [], None
             segment.discard()
 
     def _send(self, segment: _Segment, sprite: pipeline.Sprite) -> None:

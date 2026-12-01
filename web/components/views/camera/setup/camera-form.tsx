@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import { CONFIRM_OPTIONS } from '@/lib/camera/constants';
+import { CHECK_FPS, CONFIRM_OPTIONS } from '@/lib/camera/constants';
 import { GEAR_LABEL, GEARS, MODEL_GEAR } from '@/lib/camera/labels';
 import type { Camera, Gear } from '@/lib/camera/types';
 import { useCamera } from '../../../camera/state';
@@ -10,6 +10,7 @@ import { btn, Card, cx, Icon, meta, segBtn, segWrap } from '../../../ui';
 import { field, fieldLabel } from '@/components/camera/fields';
 import { SourceField } from './source-field';
 
+const RATES = Array.from({ length: CHECK_FPS.max - CHECK_FPS.min + 1 }, (_, i) => CHECK_FPS.min + i);
 
 /** Name, area and rules for the selected camera. Keyed by camera id, so the draft resets when the camera changes. */
 export function CameraForm({ camera }: { camera: Camera }) {
@@ -43,6 +44,20 @@ export function CameraForm({ camera }: { camera: Camera }) {
           <input className={field} value={draft.area} placeholder="For example Zone 4 · packing" onChange={(e) => edit({ area: e.target.value })} />
         </label>
         <SourceField key={resetKey} cameraId={camera.id} value={draft.streamUrl} onChange={(streamUrl, problem) => { edit({ streamUrl }); setSourceError(problem); }} />
+
+        {draft.streamUrl ? (
+          <div className="flex flex-col gap-1.5">
+            <span className={fieldLabel} id="rate-label">Frames checked a second</span>
+            <div className={cx(segWrap, 'self-start')} role="group" aria-labelledby="rate-label">
+              {RATES.map((fps) => (
+                <button key={fps} type="button" className={segBtn} aria-pressed={draft.checkFps === fps} onClick={() => edit({ checkFps: fps })}>
+                  {fps}{fps === CHECK_FPS.default ? ' (default)' : ''}
+                </button>
+              ))}
+            </div>
+            <p className={meta}>Higher finds things sooner but uses more of the analysis computer. A laptop CPU manages about one or two cameras at 1 a second.</p>
+          </div>
+        ) : null}
 
         <fieldset className="flex flex-col gap-1.5">
           <legend className={cx(fieldLabel, 'mb-1.5')}>Safety gear everyone must wear</legend>

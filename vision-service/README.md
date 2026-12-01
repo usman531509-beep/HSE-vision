@@ -6,9 +6,20 @@ finishes. This service does pipeline steps 1–4:
 
 1. **Video**: converts the clip to 1280×720, 25 fps, H.264, and makes a poster and an evidence-thumbnail sheet
 2. **Frames**: counts the frames to check
-3. **Detect**: finds people in each frame (YOLO), and helmets, vests, gloves and masks 2.5 times a second (PPE model).
-   Checks the petrol-station SOP rules once a second, if the SOP models are installed (see [Petrol-station SOP](#petrol-station-sop))
-4. **Track**: gives each person a temporary number across frames (ByteTrack)
+3. **Detect**: finds people, cars, motorcycles and bottles in each frame (YOLO, see [Objects](#objects)), and helmets,
+   vests, gloves and masks 2.5 times a second (PPE model). Checks the petrol-station SOP rules once a second, if the
+   SOP models are installed (see [Petrol-station SOP](#petrol-station-sop))
+4. **Track**: gives each person and object a temporary number across frames (ByteTrack)
+
+## Objects
+
+Besides people, the same YOLO pass (COCO classes, `pipeline.OBJECTS`) finds **cars, motorcycles and bottles**. Asking
+for more classes costs almost nothing: the network scores every class anyway. They are tracked like people, cleaned
+the same way (flicker and weak tracks dropped) and returned as `objects` in every result, upload or live clip:
+`{fps, w, h, classes, frames: [[seconds, [[number, x, y, w, h, conf, class], ...]], ...]}`. The live view boxes them in
+blue and lists them under the picture. No rule uses them yet, so they raise no events.
+
+**Rickshaws are not available yet:** COCO has no rickshaw class, so they need a model trained on labelled site footage.
 
 When a job ends, the service calls the web app back (`callback_url`). The app then reads the result, runs the rules
 (restricted areas, safety gear) and stores the events, even if nobody has the page open.
@@ -91,7 +102,11 @@ analyse that stream:
 
 - A reader keeps only the newest frame, so analysis never falls behind the camera. Each stream is decoded by its own
   `ffmpeg` process (RTSP over TCP, 10 frames a second), so a camera sending broken video cannot crash the service.
-- About 3 frames a second are checked for people (tracked across frames) and gear once a second.
+- **Check rate (FR-A2):** each camera has its own number of frames checked a second for people and objects (1 to 5,
+  set in Camera setup; default 3, `VISION_LIVE_FPS` for a stream started without one). Gear is checked once a second
+  and the SOP rules at most `VISION_SOP_LIVE_FPS` a second, never more often than the camera's rate. Higher finds things
+  sooner but costs CPU: a laptop manages about one camera at 3, or one or two at 1. The Live tab shows the rate set and
+  the rate reached; a lower reached rate means the machine is too slow for it.
 - The annotated picture is shown on the Cameras → Live tab, about 1 s behind the camera.
 - Every 30 s (`VISION_SEGMENT_SECONDS`) the footage so far becomes a clip. The web app imports it, runs the rules, and
   **keeps it only if it produced events**: those clips are the evidence. Quiet clips are deleted, so disk use stays
@@ -116,6 +131,19 @@ machine with an NVIDIA GPU.
 ## Connecting cameras
 
 Two sources, both RTSP:
+
+### Finding cameras (ONVIF, FR-A1)
+
+**Find cameras on this network** (Camera setup → DVR / NVR) asks `GET /discover`: this service sends one WS-Discovery
+probe (UDP multicast to 239.255.255.250:3702, ONVIF NetworkVideoTransmitter) and lists what answers within about 3 s:
+IP address, ONVIF service addresses, and the name and model the device reports (`discover.py`, standard library
+only). Picking one fills in the IP address; the RTSP port, channel and password are still entered by hand.
+
+- Only devices with ONVIF switched on answer (on Hikvision: Configuration → Network → Advanced → Integration Protocol).
+  An empty list does not mean there is no camera; type the IP address instead.
+- The probe goes out on this computer's default network only, and does not cross routers.
+- **macOS 15:** allow the app running this service (VS Code or Terminal) under System Settings → Privacy & Security →
+  Local Network. Without it the probe fails ("Could not search the network") or finds nothing.
 
 ### DVR / NVR channel (site CCTV)
 
@@ -164,6 +192,8 @@ uvicorn app:app --host 127.0.0.1 --port 8001 --timeout-graceful-shutdown 3
 `--timeout-graceful-shutdown`: an open live view (MJPEG) otherwise keeps a stopped service running forever, and a
 second copy started next to it analyses every camera twice.
 
+Quick checks, inside the venv: `python test_discover.py` and `python test_objects.py` (or `pytest`).
+
 The model weights (`yolo11s.pt`, about 20 MB, and the gear model, 45 MB) download on the first job. Check it is up with
 `http://127.0.0.1:8001/health`.
 
@@ -174,6 +204,7 @@ The model weights (`yolo11s.pt`, about 20 MB, and the gear model, 45 MB) downloa
 | `VISION_MODEL` | `yolo11s.pt` | this service. `yolo11m.pt` is more accurate and about 2× slower on CPU |
 | `VISION_PPE_MODEL` | `models/ppe.onnx` | this service: where the gear model is kept |
 | `VISION_SEGMENT_SECONDS` | `30` | this service: length of each live clip |
+| `VISION_LIVE_FPS` | `3` | this service: frames checked a second on a live stream started without a camera rate (FR-A2) |
 | `VISION_SOP_MODELS` | `models/sop` | this service: where the SOP ONNX models are kept |
 | `VISION_SOP_FPS` | `1` | this service: SOP checks per second of an uploaded video |
 | `VISION_SOP_LIVE_FPS` | `1` | this service: SOP checks per second on a live stream, at most (see SOP speed) |

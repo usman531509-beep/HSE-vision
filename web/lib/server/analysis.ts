@@ -2,7 +2,7 @@
    The service runs pipeline steps 1–4 (video, frames, detect people, gear and SOP findings, track); rules and events run in the app. */
 import path from 'node:path';
 import { SERVICE_STEPS, SPRITE, UPLOAD } from '../camera/constants';
-import type { GearCheck, SopCheck, Tracks, Video } from '../camera/types';
+import type { GearCheck, ObjectTracks, SopCheck, Tracks, Video } from '../camera/types';
 import { getVideo, updateVideo, UPLOAD_DIR } from './camera-db';
 import { requestEvidence } from './evidence';
 import { appUrl, service, SERVICE_DOWN } from './vision';
@@ -13,7 +13,7 @@ interface JobStatus {
   /** Pipeline steps finished (0–4). */
   step: number;
   error?: string;
-  result?: { duration_s: number; fps: number; tracks: Tracks; gear: GearCheck; sop?: SopCheck };
+  result?: { duration_s: number; fps: number; tracks: Tracks; objects?: ObjectTracks; gear: GearCheck; sop?: SopCheck };
 }
 
 export const uploadDir = (videoId: string) => path.join(UPLOAD_DIR, videoId);
@@ -62,6 +62,7 @@ export async function syncAnalysis(videoId: string): Promise<Video | undefined> 
     durationS: job.result.duration_s,
     fps: job.result.fps,
     tracks: job.result.tracks,
+    objects: job.result.objects,
     gear: job.result.gear,
     sop: job.result.sop,
     src: assetUrl(videoId, 'video'),

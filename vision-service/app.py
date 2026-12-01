@@ -1,5 +1,6 @@
 """HSE vision service: runs person and safety-gear detection and tracking, and petrol-station SOP checks, for the
-web app, on uploaded videos (/jobs) and on live camera streams (/streams).
+web app, on uploaded videos (/jobs) and on live camera streams (/streams), and finds ONVIF cameras on the network
+(/discover).
 
 Run:  uvicorn app:app --host 127.0.0.1 --port 8001
 The web app (web/lib/server/analysis.ts and live.ts) starts jobs and streams here and reads their progress.
@@ -20,6 +21,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+import discover
 import evidence
 import live
 import outages
@@ -167,6 +169,16 @@ def make_evidence(body: EvidenceIn) -> dict:
     return {"queued": len(body.items)}
 
 
+# ---------- camera discovery (FR-A1) ----------
+@app.get("/discover")
+def discover_cameras() -> dict:
+    """ONVIF cameras, DVRs and NVRs that answer a WS-Discovery probe within about 3 s (discover.py)."""
+    try:
+        return {"devices": discover.probe()}
+    except discover.DiscoveryError as err:
+        raise HTTPException(503, str(err)) from None
+
+
 # ---------- live streams ----------
 CAMERA_ID = r"^[A-Za-z0-9 _-]{1,40}$"
 streams = live.Streams(Path(os.environ.get("VISION_STREAMS_FILE", Path(__file__).parent / "streams.json")))
@@ -178,6 +190,8 @@ class StreamIn(BaseModel):
     out_root: str
     callback_url: str = Field(pattern=r"^https?://")
     sprite: SpriteIn
+    # Frames checked a second for this camera (FR-A2); left out, the service default (VISION_LIVE_FPS) applies.
+    check_fps: int | None = Field(default=None, ge=1, le=5)
 
 
 class TestIn(BaseModel):
@@ -197,7 +211,7 @@ def put_stream(camera_id: str, body: StreamIn) -> dict:
     if not re.match(CAMERA_ID, camera_id):
         raise HTTPException(400, "Unsupported camera id.")
     streams.put(live.StreamConfig(camera_id=camera_id, url=body.url, out_root=body.out_root,
-                                  callback_url=body.callback_url, sprite=body.sprite.model_dump()))
+                                  callback_url=body.callback_url, sprite=body.sprite.model_dump(), check_fps=body.check_fps))
     return {"ok": True}
 
 
