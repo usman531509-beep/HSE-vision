@@ -3,12 +3,26 @@
 import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { SPRITE } from '../camera/constants';
-import type { Camera, GearCheck, LiveStatus, Tracks } from '../camera/types';
+import type { Camera, GearCheck, LiveRule, LiveSop, LiveStatus, SopCheck, SopRule, Tracks } from '../camera/types';
 import { assetUrl, uploadDir } from './analysis';
 import { countEvents, deleteVideo, getVideo, insertVideo, updateVideo, UPLOAD_DIR } from './camera-db';
 import { appUrl, service, SERVICE_DOWN, SERVICE_URL, serviceError } from './vision';
 
-const OFF: LiveStatus = { state: 'off', error: null, people: 0, fps: 0, clipsSent: 0, lastClipAt: null };
+const OFF: LiveStatus = { state: 'off', error: null, people: 0, fps: 0, clipsSent: 0, lastClipAt: null, sop: null };
+
+/** The vision service's SOP snapshot (snake_case) in the app's shape. */
+interface ServiceSop {
+  unloading: boolean;
+  detections: { name: string; conf: number }[];
+  rules: { type: SopRule; state: 'ok' | 'idle' | 'broken'; since_s?: number; need_s?: number; samples?: number; need_samples?: number; raised?: boolean }[];
+}
+const toLiveSop = (s: ServiceSop | null | undefined): LiveSop | null => s ? {
+  unloading: s.unloading,
+  detections: s.detections,
+  rules: s.rules.map((r): LiveRule => r.state === 'broken'
+    ? { type: r.type, state: 'broken', sinceS: r.since_s ?? 0, needS: r.need_s ?? 0, samples: r.samples ?? 0, needSamples: r.need_samples ?? 1, raised: !!r.raised }
+    : { type: r.type, state: r.state }),
+} : null;
 /** Clips the vision service writes are named like this; anything else is refused. */
 export const CLIP_ID = /^live-[0-9a-f]{8}$/;
 const streamPath = (cameraId: string) => `/streams/${encodeURIComponent(cameraId)}`;
@@ -53,8 +67,10 @@ export async function streamStatus(cameraId: string): Promise<LiveStatus> {
     const res = await service(streamPath(cameraId));
     if (res.status === 404) return OFF;
     if (!res.ok) return { ...OFF, state: 'error', error: await serviceError(res, 'Could not read the live status.') };
-    const s = (await res.json()) as { state: LiveStatus['state']; error: string | null; people: number; fps: number; clips_sent: number; last_clip_at: string | null };
-    return { state: s.state, error: s.error, people: s.people, fps: s.fps, clipsSent: s.clips_sent, lastClipAt: s.last_clip_at };
+    const s = (await res.json()) as {
+      state: LiveStatus['state']; error: string | null; people: number; fps: number; clips_sent: number; last_clip_at: string | null; sop?: ServiceSop | null;
+    };
+    return { state: s.state, error: s.error, people: s.people, fps: s.fps, clipsSent: s.clips_sent, lastClipAt: s.last_clip_at, sop: toLiveSop(s.sop) };
   } catch {
     return { ...OFF, state: 'error', error: SERVICE_DOWN };
   }
@@ -70,7 +86,7 @@ export async function liveFeed(cameraId: string, signal: AbortSignal): Promise<R
   }
 }
 
-interface ClipResult { duration_s: number; fps: number; recorded_at: string; tracks: Tracks; gear: GearCheck }
+interface ClipResult { duration_s: number; fps: number; recorded_at: string; tracks: Tracks; gear: GearCheck; sop?: SopCheck }
 
 const clipLabel = (iso: string) => {
   const d = new Date(iso);
@@ -96,7 +112,7 @@ export async function importClip(cameraId: string, clipId: string): Promise<'kep
   });
   // Marking it completed runs the rules and stores its events.
   updateVideo(clipId, {
-    status: 'completed', durationS: result.duration_s, fps: result.fps, tracks: result.tracks, gear: result.gear,
+    status: 'completed', durationS: result.duration_s, fps: result.fps, tracks: result.tracks, gear: result.gear, sop: result.sop,
     src: assetUrl(clipId, 'video'), poster: assetUrl(clipId, 'poster'), sprite: assetUrl(clipId, 'sprite'),
   });
   if (countEvents(clipId) > 0) return 'kept';

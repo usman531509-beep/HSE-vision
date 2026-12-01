@@ -6,7 +6,8 @@ finishes. This service does pipeline steps 1–4:
 
 1. **Video**: converts the clip to 1280×720, 25 fps, H.264, and makes a poster and an evidence-thumbnail sheet
 2. **Frames**: counts the frames to check
-3. **Detect**: finds people in each frame (YOLO), and helmets, vests, gloves and masks 2.5 times a second (PPE model)
+3. **Detect**: finds people in each frame (YOLO), and helmets, vests, gloves and masks 2.5 times a second (PPE model).
+   Checks the petrol-station SOP rules once a second, if the SOP models are installed (see [Petrol-station SOP](#petrol-station-sop))
 4. **Track**: gives each person a temporary number across frames (ByteTrack)
 
 When a job ends, the service calls the web app back (`callback_url`). The app then reads the result, runs the rules
@@ -33,46 +34,106 @@ Tested on the three sample clips:
 Every gear result is a "possible missing gear" event for a person to review, but before relying on it, test on real
 footage from the site and fine-tune on labelled site footage if needed (see `HSE_Camera_Module_Docs/02_MODELS_AND_DATASETS.md`).
 
-## Live cameras
+## Petrol-station SOP
 
-Give a camera a **Live stream address** in Camera setup and save. The web app asks this service to analyse that stream:
+Checks fuel-tanker unloading and site safety with the team's own YOLO26 models (hse_ml v1.0.0, trained 2026-11-27 on
+the devserver) and the rules from hse_ml `configs/sop_rules.yaml`. The rules are **proposed, not the official station
+SOP**. Code: `sop.py`.
 
-- A reader keeps only the newest frame, so analysis never falls behind the camera.
-- About 3 frames a second are checked for people (tracked across frames) and gear once a second.
-- The annotated picture is shown on the Cameras → Live tab.
-- Every 30 s (`VISION_SEGMENT_SECONDS`) the footage so far becomes a clip. The web app imports it, runs the rules, and
-  **keeps it only if it produced events**: those clips are the evidence. Quiet clips and clips with nobody in them are
-  deleted, so disk use stays small.
-- Clips are timed by the real clock, so they play at true speed however many frames a second the machine manages.
-  The Live tab shows the rate actually reached.
-- Running streams are saved to `streams.json` and restart with the service; a lost connection is retried every 5 s.
-  The file can hold camera passwords, so it is git-ignored. Keep it on the analysis machine only.
+| Event | Rule | Needs | Raised after |
+|---|---|---|---|
+| Fire or smoke | No fire or smoke anywhere | fire | 3 checks in a row |
+| Smoking at the station | No smoking | detector_v4, smoking | 2 checks in a row |
+| Fuel spill near the tanker | No new spill near a parked tanker | detector_v4, spill | 5 checks in a row |
+| Tanker moved during unloading | A parked tanker stays still | detector_v4 | 10 s |
+| No extinguisher near the tanker | Extinguisher near a parked tanker | detector_v4 | 30 s |
+| No attendant near the tanker | Someone near a parked tanker | detector_v4 | 30 s |
+| Tanker not coned off | Cones or barriers on 2 sides of a parked tanker | detector_v4, site | 30 s |
+| No vest near the tanker | Everyone near a parked tanker wears a vest | detector_v4, ppe | 10 s |
 
-Addresses it accepts:
+- **Unloading** is assumed while one tanker has stayed parked for 30 s; the tanker rules only apply then. The hse_ml
+  step classifier is not used (top-1 accuracy 0.46).
+- Smoking: each person over 80 px tall is cropped and enlarged before the smoking model looks at it, because that
+  model was trained on close-ups.
+- The state carries across live clips, so a 30 s rule also works on 30 s clips. A clip is kept if it has an SOP event,
+  even with nobody in it (a fire in an empty forecourt).
+- A missing model only switches off the rules that need it.
+- **Speed:** one check runs six models (detector_v4 alone is about 1.1 s) and takes 2 to 2.5 s on a laptop CPU
+  (Intel i7-8850H), so a live stream gets a check about every 2.5 s and a 2-minute upload takes about 5 minutes more.
+  "3 checks in a row" then means about 7 s. For real use, run the service on a machine with an NVIDIA GPU.
 
-| Source | Address |
-|---|---|
-| CCTV / IP camera or recorder | `rtsp://user:password@192.168.1.20:554/stream1` (exact path from the camera or the site's IT) |
-| Phone running an IP camera app (e.g. "IP Webcam" on Android) | `http://192.168.1.5:8080/video` (phone on the same Wi-Fi) |
-| Webcam on the analysis machine | `0` (first webcam), `1` (second) |
+Accuracy (AP50 on each model's own validation split, from the hse_ml registry): tanker 0.97, person 0.93, extinguisher
+0.93 (detector_v4, GSO val; 0.77 to 0.92 on varied web photos); vest 0.95, no vest 0.76; cone 0.75, **barrier 0.50**;
+smoke 0.85, fire 0.75; spill 0.88 and smoking 0.91 to 0.98 look high only because their validation data is synthetic
+renders and close-ups. Expect less on real CCTV. Every event is for a person to review.
 
-**Speed:** on a laptop CPU, one camera gets about 2–3 frames a second; two cameras share it (about 1.4 each). For more
-than one or two cameras, use a machine with an NVIDIA GPU.
+### Installing the SOP models
 
-### Trying it without a camera
-
-`fake_camera.py` plays a video in a loop as an MJPEG stream, like an IP camera:
+The models are not in git (`models/` is ignored). Get the hse_ml folder from the devserver, then, inside the venv:
 
 ```bash
-python fake_camera.py ../web/public/camera/aisle-b.mp4      # serves http://127.0.0.1:8090/video
+pip install onnx onnxslim
+python export_sop.py "/path/to/hse_ml/registry"      # writes models/sop/<name>.onnx and prints their SHA-256
 ```
 
-Then in Camera setup pick **Dock 1 aisle**, enter `http://127.0.0.1:8090/video`, select **Test connection**, then
-**Save camera**. Open Cameras → Live: the picture appears with person boxes within a few seconds, and forklift-lane
-entries are saved as events about every 30 s. Clear the address and save to stop.
+`export_sop.py` checks each `.pt` against the SHA-256 in the hse_ml registry before opening it (a `.pt` file is a
+Python pickle and can run code). The service loads only the ONNX files and refuses one whose SHA-256 differs from the
+value pinned in `sop.MODELS`. After a retrain: export again and pin the new values.
 
-To test real RTSP instead, run [MediaMTX](https://github.com/bluenviron/mediamtx) (an RTSP server) and publish a clip
-to it with ffmpeg: `ffmpeg -re -stream_loop -1 -i clip.mp4 -c copy -f rtsp rtsp://127.0.0.1:8554/cam`.
+**Licence:** detector_v4 and the site model learned from GSO-Net, which is **CC BY-NC 4.0 (non-commercial)**; the
+site model's ROADWork data has a licence conflict; all the models are Ultralytics YOLO (AGPL-3.0). Fine for a
+prototype; check with the company before selling or hosting it. Details: hse_ml `datasets/LICENSES.md`.
+
+## Live cameras
+
+Connect a camera in **Camera setup → Camera details → Live picture from** and save. The web app asks this service to
+analyse that stream:
+
+- A reader keeps only the newest frame, so analysis never falls behind the camera. Each stream is decoded by its own
+  `ffmpeg` process (RTSP over TCP, 10 frames a second), so a camera sending broken video cannot crash the service.
+- About 3 frames a second are checked for people (tracked across frames) and gear once a second.
+- The annotated picture is shown on the Cameras → Live tab, about 1 s behind the camera.
+- Every 30 s (`VISION_SEGMENT_SECONDS`) the footage so far becomes a clip. The web app imports it, runs the rules, and
+  **keeps it only if it produced events**: those clips are the evidence. Quiet clips are deleted, so disk use stays
+  small.
+- Clips are timed by the real clock, so they play at true speed however many frames a second the machine manages.
+- Running streams are saved to `streams.json` and restart with the service; a lost connection is retried every 5 s.
+  The file holds DVR passwords, so it is git-ignored. Keep it on the analysis machine only. The web app never sends
+  the password to a browser.
+
+**Speed:** on a laptop CPU (Intel i7, 2018) one or two cameras work; four make every check slow. For more, use a
+machine with an NVIDIA GPU.
+
+## Connecting cameras
+
+Two sources, both RTSP:
+
+### DVR / NVR channel (site CCTV)
+
+The DVR keeps recording as before; this service reads a copy of the picture over the network.
+
+1. Put the analysis computer on the same network as the DVR/NVR (a cable to the same router or switch). On macOS 15,
+   allow the app that runs this service (VS Code or Terminal) under System Settings → Privacy & Security → Local
+   Network, or every `192.168.x.x` address answers "No route to host".
+2. On the DVR, make a user that can only view.
+3. In Camera setup pick **DVR / NVR** and enter the IP address, RTSP port (554), channel, user name and password.
+   **Main** stream is clearer (1080p) but heavier; **Sub** is lighter. **Test connection**, then **Save camera**.
+
+The address made is Hikvision's: `rtsp://user:password@IP:554/Streaming/Channels/101` (channel 1 main; `102` sub,
+`201` channel 2 main, …). Find which channels exist with Test connection: a channel without a camera fails.
+
+### OBS (recorded clips, demos)
+
+OBS sends a stream but does not serve one, so [MediaMTX](https://github.com/bluenviron/mediamtx) sits in between: OBS
+pushes to it over RTMP and this service reads it back over RTSP.
+
+1. Start MediaMTX with its config: `mediamtx /usr/local/etc/mediamtx/mediamtx.yml` (macOS: `brew install mediamtx`).
+   Without the config file it has no paths and refuses OBS ("path 'live' is not configured").
+2. In OBS: **Settings → Stream**, Service **Custom…**, Server `rtmp://127.0.0.1:1935`, Stream Key `live`. Add a
+   **Media Source** with **Loop** ticked for a clip, press **Cmd+F** (Fit to screen), then **Start Streaming**.
+3. In Camera setup pick **OBS**, stream key `live`, **Test connection**, **Save camera**.
+
+Use a different stream key per OBS camera (`live`, `bay2`, …).
 
 ## Requirements
 
@@ -88,8 +149,11 @@ python -m venv .venv
 .venv\Scripts\activate            # macOS/Linux: source .venv/bin/activate
 pip install torch==2.15.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements.txt
-uvicorn app:app --host 127.0.0.1 --port 8001
+uvicorn app:app --host 127.0.0.1 --port 8001 --timeout-graceful-shutdown 3
 ```
+
+`--timeout-graceful-shutdown`: an open live view (MJPEG) otherwise keeps a stopped service running forever, and a
+second copy started next to it analyses every camera twice.
 
 The model weights (`yolo11s.pt`, about 20 MB, and the gear model, 45 MB) download on the first job. Check it is up with
 `http://127.0.0.1:8001/health`.
@@ -101,6 +165,9 @@ The model weights (`yolo11s.pt`, about 20 MB, and the gear model, 45 MB) downloa
 | `VISION_MODEL` | `yolo11s.pt` | this service. `yolo11m.pt` is more accurate and about 2× slower on CPU |
 | `VISION_PPE_MODEL` | `models/ppe.onnx` | this service: where the gear model is kept |
 | `VISION_SEGMENT_SECONDS` | `30` | this service: length of each live clip |
+| `VISION_SOP_MODELS` | `models/sop` | this service: where the SOP ONNX models are kept |
+| `VISION_SOP_FPS` | `1` | this service: SOP checks per second of an uploaded video |
+| `VISION_SOP_LIVE_FPS` | `1` | this service: SOP checks per second on a live stream, at most (see SOP speed) |
 | `VISION_STREAMS_FILE` | `streams.json` | this service: where running live streams are saved |
 | `VISION_SERVICE_URL` | `http://127.0.0.1:8001` | the web app, if the service runs elsewhere |
 | `CAMERA_APP_URL` | the address the upload came in on | the web app: where this service can reach it for the callback, if different |
@@ -114,4 +181,6 @@ The model weights (`yolo11s.pt`, about 20 MB, and the gear model, 45 MB) downloa
 
 ## Licence
 
-Ultralytics YOLO and the safetyvision gear model are both AGPL-3.0. Check the licence terms with the company before using it in a commercial product.
+Ultralytics YOLO and the safetyvision gear model are both AGPL-3.0, and some SOP models learned from non-commercial
+data (see [Installing the SOP models](#installing-the-sop-models)). Check the licence terms with the company before
+using it in a commercial product.

@@ -1,20 +1,21 @@
 'use client';
 
 import { useState } from 'react';
-import { EVENT, GEAR_LABEL, REVIEW } from '@/lib/camera/labels';
+import { EVENT, GEAR_LABEL, isSop, REVIEW, SOP_GROUP, SOP_RULE } from '@/lib/camera/labels';
 import { fmtTime } from '@/lib/camera/geometry';
 import type { Camera, CameraEvent, EventType, Review, Video } from '@/lib/camera/types';
 import { useCamera } from '../../camera/state';
 import { btn, Card, Chip, cx, Filters, KV, link, meta, rowBase, rowBtn } from '../../ui';
 import { Evidence } from './evidence';
 
-type Filter = 'all' | 'review' | EventType;
+type Filter = 'all' | 'review' | 'sop' | EventType;
 const FILTERS: [Filter, string][] = [
   ['all', 'All'], ['review', 'Needs review'],
-  ['restricted_zone_entry', EVENT.restricted_zone_entry.short], ['possible_missing_ppe', EVENT.possible_missing_ppe.short],
+  ['restricted_zone_entry', EVENT.restricted_zone_entry.short], ['possible_missing_ppe', EVENT.possible_missing_ppe.short], ['sop', SOP_GROUP],
 ];
 
-const matches = (e: CameraEvent, f: Filter): boolean => f === 'all' || (f === 'review' ? e.review === 'needs_review' : e.type === f);
+const matches = (e: CameraEvent, f: Filter): boolean =>
+  f === 'all' || (f === 'review' ? e.review === 'needs_review' : f === 'sop' ? isSop(e.type) : e.type === f);
 
 /** Why some of the camera's gear rules could not be applied to this video, or null when all were. */
 function gearGap(video: Video | null, camera: Camera): string | null {
@@ -54,7 +55,8 @@ function Body({ video, total, shown, eventId, onPick }: { video: Video | null; t
   if (!total) {
     return (
       <p className="text-[13.5px]">
-        {video.tracks?.frames.some(([, b]) => b.length) ? 'No events. Everyone seen in this video met the rules set for this camera.' : 'No people were detected in this video.'}
+        {video.tracks?.frames.some(([, b]) => b.length) ? 'No events. Everyone seen in this video met the rules set for this camera.'
+          : video.sop?.checked.length ? 'No people were detected and no station SOP rule was broken in this video.' : 'No people were detected in this video.'}
       </p>
     );
   }
@@ -81,7 +83,9 @@ function Body({ video, total, shown, eventId, onPick }: { video: Video | null; t
 function Detail({ event, video }: { event: CameraEvent; video: Video }) {
   const { review, zones } = useCamera();
   const decide = (r: Review) => review(event.id, r);
-  const rule = event.zoneId ? `Stay out of ${zones.find((z) => z.id === event.zoneId)?.name ?? 'restricted area'}` : event.gear ? `${GEAR_LABEL[event.gear]} required` : '–';
+  const rule = isSop(event.type) ? SOP_RULE[event.type]
+    : event.zoneId ? `Stay out of ${zones.find((z) => z.id === event.zoneId)?.name ?? 'restricted area'}`
+    : event.gear ? `${GEAR_LABEL[event.gear]} required` : '–';
   return (
     <div className="mb-2 grid grid-cols-[minmax(0,150px)_minmax(0,1fr)] gap-4 rounded-md bg-sunk px-3 pt-1 pb-3.5 max-compact:grid-cols-1">
       <Evidence event={event} video={video} />
@@ -89,7 +93,10 @@ function Detail({ event, video }: { event: CameraEvent; video: Video }) {
         <KV k="Evidence frame" v={`#${event.frame} · ${fmtTime(event.t)}`} />
         <KV k="Rule" v={rule} />
         <KV k="Confidence" v={event.confidence.toFixed(2)} />
-        <p className={cx(meta, 'mt-2')}>person-{event.trackId} is a tracking number for this video only, not a name.</p>
+        <p className={cx(meta, 'mt-2')}>
+          {isSop(event.type) ? 'Station SOP rules are proposed, not the official station SOP. Check the evidence before acting.'
+            : `person-${event.trackId} is a tracking number for this video only, not a name.`}
+        </p>
         {event.review === 'needs_review' ? (
           <div className="mt-3 flex gap-2">
             <button type="button" className={btn('light', 'sm')} onClick={() => decide('false_alarm')}>False alarm</button>

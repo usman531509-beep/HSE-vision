@@ -2,7 +2,10 @@
    so the demo source can later be swapped for the FastAPI responses without touching the screens. */
 
 export type Gear = 'helmet' | 'vest' | 'gloves' | 'hairnet' | 'mask';
-export type EventType = 'restricted_zone_entry' | 'possible_missing_ppe';
+/** Petrol-station SOP rules the vision service checks; a broken rule becomes an event of that type.
+    Keep in step with RULES in vision-service/sop.py. */
+export type SopRule = 'tanker_moved' | 'no_extinguisher' | 'no_attendant' | 'no_cones' | 'no_vest' | 'fire_smoke' | 'smoking' | 'spill';
+export type EventType = 'restricted_zone_entry' | 'possible_missing_ppe' | SopRule;
 export type Review = 'needs_review' | 'confirmed' | 'false_alarm';
 export type Processing = 'uploaded' | 'processing' | 'completed' | 'failed';
 
@@ -17,11 +20,14 @@ export interface Camera {
   requiredGear: Gear[];
   /** Source frames a finding must last before it becomes an event (filters one-frame glitches). */
   confirmFrames: number;
-  /** Live stream address (rtsp://…, http://… or a webcam number); empty when the camera is not connected. */
+  /** Live stream address (RTSP, from a DVR/NVR channel or OBS; see stream.ts); empty when not connected. Masked in browsers. */
   streamUrl: string;
 }
 
 export interface Zone { id: string; cameraId: string; name: string; points: Point[] }
+
+/** A box in video pixels: x, y, w, h. */
+export type Box = [number, number, number, number];
 
 /** [trackId, x, y, w, h, confidence] in video pixels. */
 export type TrackBox = [number, number, number, number, number, number];
@@ -48,6 +54,8 @@ export interface Video {
   tracks?: Tracks;
   /** Safety-gear results; absent for videos analysed before gear checks existed. */
   gear?: GearCheck;
+  /** Petrol-station SOP results; absent for videos analysed before SOP checks existed. */
+  sop?: SopCheck;
   credit?: string;
 }
 
@@ -57,6 +65,21 @@ export interface GearSighting { videoId: string; trackId: number; gear: Gear; se
 /** Which gear the analysis could check in a video, and what it decided per person.
     A person missing from `sightings` for a checked item was not seen clearly enough to say. */
 export interface GearCheck { checked: Gear[]; sightings: Omit<GearSighting, 'videoId'>[] }
+
+/** A broken SOP rule the vision service confirmed (it lasted the rule's minimum time). */
+export interface SopFinding {
+  type: SopRule;
+  /** Seconds into the video where it was confirmed. */
+  t: number;
+  confidence: number;
+  /** How long the rule had been broken when it was confirmed, in seconds. */
+  since_s: number;
+  /** What the finding is about: the fire, the smoker, the spill, or the tanker something is missing from. */
+  box: Box;
+}
+
+/** Which SOP rules the analysis could check (their models were installed), and what it found. */
+export interface SopCheck { checked: SopRule[]; events: SopFinding[] }
 
 export interface CameraEvent {
   id: string;
@@ -71,6 +94,8 @@ export interface CameraEvent {
   trackId: number;
   zoneId?: string;
   gear?: Gear;
+  /** Box to highlight on the evidence frame when the event is not about a tracked person (SOP events). */
+  box?: Box;
   review: Review;
 }
 
@@ -87,4 +112,17 @@ export interface LiveStatus {
   fps: number;
   clipsSent: number;
   lastClipAt: string | null;
+  /** The last station SOP check; null when the SOP models are not installed or no check has run yet. */
+  sop: LiveSop | null;
 }
+
+/** One class the SOP models found on the last live check (vision-service/sop.py class names). */
+export interface LiveDetection { name: string; conf: number }
+
+/** A rule's state on the last live check. `idle`: a tanker rule waiting for a parked tanker.
+    `broken`: failing for `sinceS` seconds and `samples` checks; it becomes an event at `needS` and `needSamples`. */
+export type LiveRule =
+  | { type: SopRule; state: 'ok' | 'idle' }
+  | { type: SopRule; state: 'broken'; sinceS: number; needS: number; samples: number; needSamples: number; raised: boolean };
+
+export interface LiveSop { unloading: boolean; detections: LiveDetection[]; rules: LiveRule[] }

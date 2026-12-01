@@ -8,7 +8,7 @@ import { useCamera } from '../../../camera/state';
 import { useConfirm } from '../../../confirm';
 import { btn, Card, cx, Icon, meta, segBtn, segWrap } from '../../../ui';
 import { field, fieldLabel } from './fields';
-import { StreamField } from './stream-field';
+import { SourceField } from './source-field';
 
 
 /** Name, area and rules for the selected camera. Keyed by camera id, so the draft resets when the camera changes. */
@@ -16,6 +16,8 @@ export function CameraForm({ camera }: { camera: Camera }) {
   const { saveCamera } = useCamera();
   const [draft, setDraft] = useState(camera);
   const [saved, setSaved] = useState(false);
+  const [sourceError, setSourceError] = useState<string | null>(null);
+  const [resetKey, setResetKey] = useState(0);   // remounts the source field on Reset, so its inputs reset too
   const dirty = JSON.stringify(draft) !== JSON.stringify(camera);
   const edit = (u: Partial<Camera>): void => { setDraft((d) => ({ ...d, ...u })); setSaved(false); };
   const toggleGear = (g: Gear): void => edit({ requiredGear: draft.requiredGear.includes(g) ? draft.requiredGear.filter((x) => x !== g) : [...draft.requiredGear, g] });
@@ -40,7 +42,7 @@ export function CameraForm({ camera }: { camera: Camera }) {
           <span className={fieldLabel}>Area</span>
           <input className={field} value={draft.area} placeholder="For example Zone 4 · packing" onChange={(e) => edit({ area: e.target.value })} />
         </label>
-        <StreamField value={draft.streamUrl} onChange={(streamUrl) => edit({ streamUrl })} />
+        <SourceField key={resetKey} cameraId={camera.id} value={draft.streamUrl} onChange={(streamUrl, problem) => { edit({ streamUrl }); setSourceError(problem); }} />
 
         <fieldset className="flex flex-col gap-1.5">
           <legend className={cx(fieldLabel, 'mb-1.5')}>Safety gear everyone must wear</legend>
@@ -73,8 +75,8 @@ export function CameraForm({ camera }: { camera: Camera }) {
 
         <div className="flex flex-wrap items-center justify-end gap-2">
           <span className={cx(meta, 'mr-auto')} role="status">{saved && !dirty ? 'Saved. Camera analysis now uses these rules.' : dirty ? 'Unsaved changes' : ''}</span>
-          <button type="button" className={btn('light')} disabled={!dirty} onClick={() => { setDraft(camera); setSaved(false); }}>Reset</button>
-          <button type="submit" className={btn('dark')} disabled={!dirty || saving}>{saving ? 'Saving…' : 'Save camera'}</button>
+          <button type="button" className={btn('light')} disabled={!dirty} onClick={() => { setDraft(camera); setSaved(false); setSourceError(null); setResetKey((k) => k + 1); }}>Reset</button>
+          <button type="submit" className={btn('dark')} disabled={!dirty || saving || !!sourceError}>{saving ? 'Saving…' : 'Save camera'}</button>
         </div>
       </form>
       <DeleteCamera camera={camera} />

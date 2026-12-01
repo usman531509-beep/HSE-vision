@@ -53,7 +53,7 @@ export const cameraApi = {
     return call<Video>('/api/videos', { method: 'POST', body: form });
   },
   status: (id: string) => call<Video>(`/api/videos/${at(id)}/status`),
-  testStream: (url: string) => call<{ width: number; height: number }>('/api/streams/test', json('POST', { url })),
+  testStream: (url: string, cameraId: string) => call<{ width: number; height: number }>('/api/streams/test', json('POST', { url, cameraId })),
   liveStatus: (cameraId: string) => call<LiveStatus>(`/api/cameras/${at(cameraId)}/live`),
   /** Address of the live picture, for an <img>. */
   liveFeedUrl: (cameraId: string) => `/api/cameras/${at(cameraId)}/live/feed`,

@@ -1,6 +1,7 @@
 'use client';
 
-/* Cameras connected by a stream address: their live picture with person boxes, and whether analysis is running.
+/* Cameras connected by a stream address: their live picture with detection boxes, what the models see now, and
+   whether analysis is running.
    Clips with events are saved as videos, so their events show under Recorded analysis like any upload. */
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
@@ -10,6 +11,7 @@ import type { Camera, LiveStatus } from '@/lib/camera/types';
 import type { Tone } from '@/lib/data';
 import { useCamera } from '../../camera/state';
 import { btn, Card, Chip, cx, Icon, meta } from '../../ui';
+import { LivePanel } from './live-panel';
 
 const STATE: Record<LiveStatus['state'], { label: string; tone: Tone }> = {
   live: { label: 'Live', tone: 'low' },
@@ -35,7 +37,7 @@ function useLiveStatus(cameraId: string, onClip: () => void): LiveStatus | null 
         if (s.lastClipAt && lastClip.current && s.lastClipAt !== lastClip.current) clipRef.current();
         lastClip.current = s.lastClipAt;
       })
-      .catch((err: Error) => { if (!stopped) setStatus({ state: 'error', error: err.message, people: 0, fps: 0, clipsSent: 0, lastClipAt: null }); });
+      .catch((err: Error) => { if (!stopped) setStatus({ state: 'error', error: err.message, people: 0, fps: 0, clipsSent: 0, lastClipAt: null, sop: null }); });
     void poll();
     const timer = setInterval(poll, STREAM.pollMs);
     return () => { stopped = true; clearInterval(timer); };
@@ -56,11 +58,12 @@ function LiveTile({ camera, onOpen }: { camera: Camera; onOpen: (cameraId: strin
   const st = STATE[status?.state ?? 'connecting'];
 
   return (
+    <div className="flex flex-col gap-2.5">
     <figure className="flex flex-col gap-2">
       <div className="relative aspect-video overflow-hidden rounded-[12px] bg-cam text-cam-ink">
         {live && !broken ? (
           // An MJPEG stream: next/image cannot show it, a plain img can.
-          <img key={feedKey} src={cameraApi.liveFeedUrl(camera.id)} alt={`Live view from ${camera.name}, with a box around each person`} className="absolute inset-0 size-full object-contain" onError={() => setBroken(true)} />
+          <img key={feedKey} src={cameraApi.liveFeedUrl(camera.id)} alt={`Live view from ${camera.name}, with a box around each detection`} className="absolute inset-0 size-full object-contain" onError={() => setBroken(true)} />
         ) : (
           <div className="absolute inset-0 grid place-items-center p-4 text-center text-[12.5px] text-cam-ink/80">
             <span className="inline-flex items-center gap-1.5"><Icon name="camera" className="size-4" />{status?.state === 'error' ? 'No picture' : status?.state === 'off' ? 'Live analysis is not running' : 'Connecting…'}</span>
@@ -87,6 +90,8 @@ function LiveTile({ camera, onOpen }: { camera: Camera; onOpen: (cameraId: strin
         ) : null}
       </figcaption>
     </figure>
+    {live ? <LivePanel sop={status.sop} /> : null}
+    </div>
   );
 }
 
@@ -96,17 +101,17 @@ export function LiveFeedsCard({ onOpen }: { onOpen: (cameraId: string) => void }
   const connected = cameras.filter((c) => c.streamUrl);
   return (
     <Card
-      tour="live-feeds"
-      title="Connected cameras"
-      sub={connected.length ? 'Real live analysis. Every few seconds of footage with an event is saved as evidence.' : 'No camera is connected to a live stream yet.'}
+      tour="camera"
+      title="Camera wall"
+      sub={connected.length ? 'Live analysis of every connected camera. Footage with an event is saved as evidence under Recorded analysis.' : 'No camera is connected to a live stream yet.'}
       extra={<Link href="/camera/setup" className={btn('light', 'sm')}>Camera setup</Link>}
     >
       {connected.length ? (
-        <div className="grid grid-cols-3 gap-3.5 max-nav:grid-cols-2 max-compact:grid-cols-1">
+        <div className="grid grid-cols-2 gap-6 max-nav:grid-cols-1">
           {connected.map((c) => <LiveTile key={`${c.id}:${c.streamUrl}`} camera={c} onOpen={onOpen} />)}
         </div>
       ) : (
-        <p className={meta}>Open Camera setup, pick a camera and enter its stream address (rtsp://…, a phone camera app&apos;s http://… address, or 0 for this computer&apos;s webcam). The camera wall below shows sample footage.</p>
+        <p className={meta}>Open Camera setup, pick a camera and connect its live picture: a DVR/NVR channel, or OBS.</p>
       )}
     </Card>
   );

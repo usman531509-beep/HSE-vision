@@ -168,7 +168,7 @@ function Playback({ video }: { video: Video }) {
             <button
               key={e.id}
               type="button"
-              aria-label={`${fmtTime(e.t)} ${EVENT[e.type].label}, person-${e.trackId}`}
+              aria-label={`${fmtTime(e.t)} ${EVENT[e.type].label}${e.trackId ? `, person-${e.trackId}` : ''}`}
               aria-pressed={e.id === eventId}
               onClick={() => selectEvent(e.id)}
               className={cx('absolute top-0 h-3.5 w-2.5 -translate-x-1/2 rounded-[2px] ring-offset-1 aria-pressed:ring-2 aria-pressed:ring-ink', FILL[e.review === 'false_alarm' ? 'off' : EVENT[e.type].tone])}

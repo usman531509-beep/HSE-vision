@@ -1,8 +1,8 @@
 /* Talks to the Python vision service (vision-service/) and keeps the video rows in step with its jobs.
-   The service runs pipeline steps 1–4 (video, frames, detect people and gear, track); rules and events run in the app. */
+   The service runs pipeline steps 1–4 (video, frames, detect people, gear and SOP findings, track); rules and events run in the app. */
 import path from 'node:path';
 import { SERVICE_STEPS, SPRITE, UPLOAD } from '../camera/constants';
-import type { GearCheck, Tracks, Video } from '../camera/types';
+import type { GearCheck, SopCheck, Tracks, Video } from '../camera/types';
 import { getVideo, updateVideo, UPLOAD_DIR } from './camera-db';
 import { appUrl, service, SERVICE_DOWN } from './vision';
 const JOB_LOST = 'Analysis stopped because the analysis service restarted. Upload the video again.';
@@ -12,7 +12,7 @@ interface JobStatus {
   /** Pipeline steps finished (0–4). */
   step: number;
   error?: string;
-  result?: { duration_s: number; fps: number; tracks: Tracks; gear: GearCheck };
+  result?: { duration_s: number; fps: number; tracks: Tracks; gear: GearCheck; sop?: SopCheck };
 }
 
 export const uploadDir = (videoId: string) => path.join(UPLOAD_DIR, videoId);
@@ -62,6 +62,7 @@ export async function syncAnalysis(videoId: string): Promise<Video | undefined> 
     fps: job.result.fps,
     tracks: job.result.tracks,
     gear: job.result.gear,
+    sop: job.result.sop,
     src: assetUrl(videoId, 'video'),
     poster: assetUrl(videoId, 'poster'),
     sprite: assetUrl(videoId, 'sprite'),

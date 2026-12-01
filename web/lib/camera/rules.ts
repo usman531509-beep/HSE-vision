@@ -1,6 +1,6 @@
-/* The "Rules" step of the pipeline: turns person tracks, gear verdicts and the camera's set-up into events.
+/* The "Rules" step of the pipeline: turns person tracks, gear verdicts, SOP findings and the camera's set-up into events.
    Runs on the server (lib/server/camera-db.ts) after analysis and whenever a camera, area or gear rule changes. */
-import { GEAR_LABEL } from './labels';
+import { EVENT, GEAR_LABEL } from './labels';
 import { footPoint, insidePolygon } from './geometry';
 import type { Camera, DetectedEvent, GearSighting, Video, Zone } from './types';
 
@@ -74,6 +74,18 @@ export function buildEvents(video: Video, camera: Camera, zones: Zone[]): Detect
       id, cameraId: camera.id, videoId: video.id, type: 'possible_missing_ppe',
       description: `${GEAR_LABEL[s.gear]} not seen on person-${s.trackId}`,
       t, frame: frameOf(t), confidence: s.confidence, trackId: s.trackId, gear: s.gear,
+    });
+  }
+
+  // SOP findings were confirmed by the vision service (it keeps state across live clips); each becomes one event.
+  const seen = new Map<string, number>();
+  for (const f of video.sop?.events ?? []) {
+    const n = seen.get(f.type) ?? 0;
+    seen.set(f.type, n + 1);
+    events.push({
+      id: `${video.id}:sop:${f.type}:${n}`, cameraId: camera.id, videoId: video.id, type: f.type,
+      description: f.since_s >= 1 ? `${EVENT[f.type].label}, for ${Math.round(f.since_s)} s` : EVENT[f.type].label,
+      t: f.t, frame: frameOf(f.t), confidence: f.confidence, trackId: 0, box: f.box,
     });
   }
 
