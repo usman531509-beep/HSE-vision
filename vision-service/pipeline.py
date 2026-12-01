@@ -1,8 +1,8 @@
-"""Pipeline steps 1-4 for one uploaded video: normalise the clip, count frames, detect people and their
-safety gear, track them, and check the petrol-station SOP rules (sop.py).
+"""Pipeline steps 1-4 for one uploaded video: normalise the clip, count frames, detect people (and cars, motorcycles
+and bottles) and their safety gear, track them, and check the petrol-station SOP rules (sop.py).
 
 Writes into out_dir:  video.mp4 (1280x720, H.264, 25 fps)  poster.jpg  sprite.jpg
-Returns the tracks and gear verdicts the web app's rules engine turns into events.
+Returns the tracks and gear verdicts the web app's rules engine turns into events, and the tracked objects for later rules.
 """
 from __future__ import annotations
 
@@ -27,6 +27,12 @@ KEEP_EVERY = 2          # store every 2nd frame; the web player blends between s
 MIN_SAMPLES = 8         # a track seen in fewer samples is flicker, not a person
 MIN_TRACK_CONF = 0.5    # weaker tracks are dropped
 MODEL = os.environ.get("VISION_MODEL", "yolo11s.pt")
+PERSON = 0
+# COCO classes the same detector finds in the same pass as people (FR-B1), by COCO index. Asking for more classes costs
+# almost nothing: the network scores every class anyway. Rickshaws are not a COCO class and need a custom-trained model.
+# Names are shared with TrackedObject in web/lib/camera/types.ts.
+OBJECTS = {2: "car", 3: "motorcycle", 39: "bottle"}
+CLASSES = [PERSON, *OBJECTS]
 # SOP checks per second of video. The ensemble is six models, so it samples far less often than person tracking.
 SOP_EVERY = max(1, round(FPS / float(os.environ.get("VISION_SOP_FPS", "1"))))
 
@@ -141,15 +147,38 @@ def count_frames(video: Path) -> int:
     return n
 
 
+def split_boxes(r) -> tuple[list, list]:
+    """One tracked YOLO result as person boxes [[id, x, y, w, h, conf], ...] and object boxes
+    [[id, x, y, w, h, conf, name], ...]. Boxes without a track id (not yet confirmed by the tracker) are left out."""
+    people: list = []
+    objects: list = []
+    if r.boxes is None or r.boxes.id is None:
+        return people, objects
+    for (x1, y1, x2, y2), tid, c, k in zip(r.boxes.xyxy.tolist(), r.boxes.id.int().tolist(), r.boxes.conf.tolist(), r.boxes.cls.int().tolist()):
+        box = [tid, round(x1), round(y1), round(x2 - x1), round(y2 - y1), round(c, 2)]
+        if k == PERSON:
+            people.append(box)
+        elif k in OBJECTS:
+            objects.append([*box, OBJECTS[k]])
+    return people, objects
+
+
+def objects_result(raw_objects: list, fps: float) -> dict:
+    """The tracked objects of a clip, cleaned like people (flicker and weak tracks dropped) and numbered 1, 2, 3…
+    across all classes. Each box is [number, x, y, w, h, conf, name]."""
+    frames, _ = clean_tracks(raw_objects)
+    return {"fps": fps, "w": FRAME_W, "h": FRAME_H, "classes": list(OBJECTS.values()), "frames": frames}
+
+
 def detect_and_track(video: Path, total_frames: int, progress: Progress, gear: ppe.GearVotes | None,
-                     rules: sop.Observer | None = None, sop_events: list | None = None) -> list:
-    """Steps 3-4: person boxes per frame with ByteTrack IDs, plus gear finds on those people, plus SOP events
-    (appended to sop_events). Returns [[seconds, [[id, x, y, w, h, conf], ...]], ...]."""
+                     rules: sop.Observer | None = None, sop_events: list | None = None) -> tuple[list, list]:
+    """Steps 3-4: person and object boxes per frame with ByteTrack IDs, plus gear finds on those people, plus SOP
+    events (appended to sop_events). Returns (people, objects), each [[seconds, boxes], ...] (see split_boxes)."""
     # Gear is checked on kept frames only, so the boxes it is matched against are the stored ones.
     assert ppe.EVERY % KEEP_EVERY == 0
-    results = _yolo().track(source=str(video), classes=[0], conf=0.35, iou=0.5, tracker="bytetrack.yaml",
+    results = _yolo().track(source=str(video), classes=CLASSES, conf=0.35, iou=0.5, tracker="bytetrack.yaml",
                             stream=True, verbose=False, persist=False)
-    raw = []
+    raw, raw_objects = [], []
     for i, r in enumerate(results):
         if rules and i % SOP_EVERY == 0:
             sop_events.extend({**e, "t": round(i / FPS, 2)} for e in rules.observe(i / FPS, r.orig_img))
@@ -158,14 +187,12 @@ def detect_and_track(video: Path, total_frames: int, progress: Progress, gear: p
             progress.on_change(progress)
         if i % KEEP_EVERY:
             continue
-        boxes = []
-        if r.boxes is not None and r.boxes.id is not None:
-            for (x1, y1, x2, y2), tid, c in zip(r.boxes.xyxy.tolist(), r.boxes.id.int().tolist(), r.boxes.conf.tolist()):
-                boxes.append([tid, round(x1), round(y1), round(x2 - x1), round(y2 - y1), round(c, 2)])
+        boxes, objects = split_boxes(r)
         if gear and i % ppe.EVERY == 0:
             gear.observe(r.orig_img, boxes)
         raw.append([round(i / FPS, 2), boxes])
-    return raw
+        raw_objects.append([round(i / FPS, 2), objects])
+    return raw, raw_objects
 
 
 def clean_tracks(raw: list) -> tuple[list, dict[int, int]]:
@@ -200,12 +227,13 @@ def run(source: Path, out: Path, sprite: Sprite, max_seconds: float, progress: P
     votes = ppe.GearVotes(gear_model) if gear_model else None
     ensemble = sop.load()
     sop_events: list = []
-    raw = detect_and_track(out / "video.mp4", total, progress, votes, sop.Observer(ensemble) if ensemble else None, sop_events)
+    raw, raw_objects = detect_and_track(out / "video.mp4", total, progress, votes, sop.Observer(ensemble) if ensemble else None, sop_events)
     progress.done(3)
     frames, renumber = clean_tracks(raw)
     tracks = {"fps": FPS / KEEP_EVERY, "w": FRAME_W, "h": FRAME_H, "frames": frames}
     gear = {"checked": ppe.CHECKED, "sightings": votes.results(renumber)} if votes else {"checked": [], "sightings": []}
-    result = {"duration_s": round(seconds, 2), "fps": FPS, "tracks": tracks, "gear": gear, "sop": sop_result(ensemble, sop_events)}
+    result = {"duration_s": round(seconds, 2), "fps": FPS, "tracks": tracks, "objects": objects_result(raw_objects, tracks["fps"]),
+              "gear": gear, "sop": sop_result(ensemble, sop_events)}
     (out / "result.json").write_text(json.dumps(result, separators=(",", ":")), encoding="utf-8")
     progress.done(4)
     return result

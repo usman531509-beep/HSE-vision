@@ -1,7 +1,7 @@
 /* Browser-side client for the camera API (app/api). Every call throws an Error with a readable message on failure. */
 import type { RuleModes } from './rule-modes';
 import type { TrainingFilter } from './training';
-import type { Camera, DetectedEvent, EventType, Incident, IncidentStatus, LiveStatus, Outage, Point, ReviewRecord, RuleMode, Video, Zone, ZoneKind } from './types';
+import type { Camera, DetectedEvent, DiscoveredCamera, EventType, Incident, IncidentStatus, LiveStatus, Outage, Point, ReviewRecord, RuleMode, Video, Zone, ZoneKind } from './types';
 
 export interface CameraData {
   cameras: Camera[]; zones: Zone[]; videos: Video[]; reviews: Record<string, ReviewRecord>;
@@ -58,6 +58,8 @@ export const cameraApi = {
   },
   status: (id: string) => call<Video>(`/api/videos/${at(id)}/status`),
   testStream: (url: string, cameraId: string) => call<{ width: number; height: number }>('/api/streams/test', json('POST', { url, cameraId })),
+  /** ONVIF cameras, DVRs and NVRs on the analysis computer's network (FR-A1); takes about 3 s. */
+  discover: () => call<DiscoveredCamera[]>('/api/streams/discover'),
   liveStatus: (cameraId: string) => call<LiveStatus>(`/api/cameras/${at(cameraId)}/live`),
   outages: (cameraId: string) => call<Outage[]>(`/api/cameras/${at(cameraId)}/outages`),
   /** An event's key frame (boxed) or 10–20 s clip (FR-B4), or its AI description (FR-C1). 404 until the vision service has made it. */

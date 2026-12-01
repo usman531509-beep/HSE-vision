@@ -7,14 +7,15 @@
 import aisle from './tracks/aisle-b.json';
 import assembly from './tracks/assembly-2.json';
 import stitching from './tracks/stitching-1.json';
+import { CHECK_FPS } from './constants';
 import { GEARS } from './labels';
 import type { Camera, GearCheck, Gear, Tracks, Video, Zone } from './types';
 
 const cameras: Camera[] = [
-  { id: 'CAM 09', name: 'Dock 1 aisle', area: 'Dock 1 · storage', requiredGear: ['helmet'], confirmFrames: 12, streamUrl: '', siteRisk: 'normal' },
-  { id: 'CAM 18', name: 'Assembly bench', area: 'Line 2 · assembly', requiredGear: ['gloves', 'mask'], confirmFrames: 12, streamUrl: '', siteRisk: 'normal' },
-  { id: 'CAM 05', name: 'Stitching line', area: 'Zone 4 · stitching', requiredGear: ['hairnet'], confirmFrames: 12, streamUrl: '', siteRisk: 'normal' },
-  { id: 'CAM 16', name: 'Compressor room', area: 'Utilities', requiredGear: ['helmet', 'gloves'], confirmFrames: 12, streamUrl: '', siteRisk: 'normal' },
+  { id: 'CAM 09', name: 'Dock 1 aisle', area: 'Dock 1 · storage', requiredGear: ['helmet'], confirmFrames: 12, streamUrl: '', siteRisk: 'normal', checkFps: CHECK_FPS.default },
+  { id: 'CAM 18', name: 'Assembly bench', area: 'Line 2 · assembly', requiredGear: ['gloves', 'mask'], confirmFrames: 12, streamUrl: '', siteRisk: 'normal', checkFps: CHECK_FPS.default },
+  { id: 'CAM 05', name: 'Stitching line', area: 'Zone 4 · stitching', requiredGear: ['hairnet'], confirmFrames: 12, streamUrl: '', siteRisk: 'normal', checkFps: CHECK_FPS.default },
+  { id: 'CAM 16', name: 'Compressor room', area: 'Utilities', requiredGear: ['helmet', 'gloves'], confirmFrames: 12, streamUrl: '', siteRisk: 'normal', checkFps: CHECK_FPS.default },
 ];
 
 const zones: Zone[] = [

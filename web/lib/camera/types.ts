@@ -3,6 +3,9 @@
 import type { Severity } from './triage';
 
 export type Gear = 'helmet' | 'vest' | 'gloves' | 'hairnet' | 'mask';
+/** Objects tracked beside people, from the same COCO detector pass (FR-B1). No rule uses them yet.
+    Keep in step with OBJECTS in vision-service/pipeline.py. */
+export type TrackedObject = 'car' | 'motorcycle' | 'bottle';
 /** Petrol-station SOP rules the vision service checks; a broken rule becomes an event of that type.
     Keep in step with RULES in vision-service/sop.py. */
 export type SopRule = 'tanker_moved' | 'no_extinguisher' | 'no_attendant' | 'no_cones' | 'no_vest' | 'fire_smoke' | 'smoking' | 'spill';
@@ -72,6 +75,8 @@ export interface Camera {
   streamUrl: string;
   /** Risk of the site this camera watches; scales its events' triage priority (FR-C3). */
   siteRisk: SiteRisk;
+  /** Frames a second the models check on the live stream (CHECK_FPS range, FR-A2). */
+  checkFps: number;
 }
 
 export interface Zone { id: string; cameraId: string; name: string; kind: ZoneKind; points: Point[] }
@@ -83,6 +88,10 @@ export type Box = [number, number, number, number];
 export type TrackBox = [number, number, number, number, number, number];
 /** Person detections, sampled every few frames: [seconds, boxes]. */
 export interface Tracks { fps: number; w: number; h: number; frames: [number, TrackBox[]][] }
+/** [objectNumber, x, y, w, h, confidence, class] in video pixels; numbers count across all classes. */
+export type ObjectBox = [number, number, number, number, number, number, TrackedObject];
+/** Tracked objects, sampled like Tracks: [seconds, boxes]. `classes`: what the detector looked for. */
+export interface ObjectTracks { fps: number; w: number; h: number; classes: TrackedObject[]; frames: [number, ObjectBox[]][] }
 
 export interface Video {
   id: string;
@@ -104,6 +113,8 @@ export interface Video {
   error?: string;
   /** Present once analysis has run and found people. */
   tracks?: Tracks;
+  /** Cars, motorcycles and bottles; absent for videos analysed before objects were tracked. */
+  objects?: ObjectTracks;
   /** Safety-gear results; absent for videos analysed before gear checks existed. */
   gear?: GearCheck;
   /** Petrol-station SOP results; absent for videos analysed before SOP checks existed. */
@@ -171,6 +182,10 @@ export interface LiveStatus {
   error: string | null;
   /** People in view right now. */
   people: number;
+  /** Cars, motorcycles and bottles in view right now. */
+  objects: Partial<Record<TrackedObject, number>>;
+  /** The check rate the camera is set to (frames a second). */
+  checkFps: number;
   /** Frames actually analysed per second over the last clip. */
   fps: number;
   clipsSent: number;
@@ -183,6 +198,15 @@ export interface LiveStatus {
   outagesLastDay: number;
   /** The last station SOP check; null when the SOP models are not installed or no check has run yet. */
   sop: LiveSop | null;
+}
+
+/** A camera, DVR or NVR that answered the ONVIF discovery probe (FR-A1). */
+export interface DiscoveredCamera {
+  ip: string;
+  /** Its ONVIF service addresses. */
+  xaddrs: string[];
+  name: string | null;
+  hardware: string | null;
 }
 
 /** A time a camera stopped sending pictures, from the vision service's outage log (FR-A3). */

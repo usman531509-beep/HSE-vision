@@ -27,6 +27,7 @@ describe('camera database upgrade', () => {
     expect(readOnly).toBe(false);
     expect(zones).toEqual([expect.objectContaining({ id: 'z-old', kind: 'restricted' })]);
     expect(cameras[0].siteRisk).toBe('normal');
+    expect(cameras[0].checkFps).toBe(3);
     // New values are stored and read back.
     db.updateCamera({ ...cameras[0], siteRisk: 'high' });
     db.createZone({ id: 'z-tank', cameraId: 'CAM 1', name: 'Tanks', kind: 'tank_area', points: zones[0].points });

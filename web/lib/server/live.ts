@@ -3,13 +3,13 @@
 import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { SPRITE } from '../camera/constants';
-import type { Camera, GearCheck, LiveRule, LiveSop, LiveStatus, Outage, SopCheck, SopRule, Tracks } from '../camera/types';
+import type { Camera, GearCheck, LiveRule, LiveSop, LiveStatus, ObjectTracks, Outage, SopCheck, SopRule, Tracks } from '../camera/types';
 import { assetUrl, uploadDir } from './analysis';
 import { countEvents, deleteVideo, getVideo, insertVideo, updateVideo, UPLOAD_DIR } from './camera-db';
 import { requestEvidence } from './evidence';
 import { appUrl, service, SERVICE_DOWN, SERVICE_URL, serviceError } from './vision';
 
-const OFF: LiveStatus = { state: 'off', error: null, people: 0, fps: 0, clipsSent: 0, lastClipAt: null, clipsWaiting: 0, downSince: null, outagesLastDay: 0, sop: null };
+const OFF: LiveStatus = { state: 'off', error: null, people: 0, objects: {}, checkFps: 0, fps: 0, clipsSent: 0, lastClipAt: null, clipsWaiting: 0, downSince: null, outagesLastDay: 0, sop: null };
 
 /** The vision service's SOP snapshot (snake_case) in the app's shape. */
 interface ServiceSop {
@@ -29,6 +29,7 @@ export const CLIP_ID = /^live-[0-9a-f]{8}$/;
 const streamPath = (cameraId: string) => `/streams/${encodeURIComponent(cameraId)}`;
 
 /** Starts (or restarts) live analysis for a camera with a stream address, or stops it when the address is empty.
+    Also called when only the check rate changed: the service then restarts the stream at the new rate.
     Returns a message when the service could not be told, so the caller can say why live view is not running. */
 export async function syncStream(camera: Camera, origin: string): Promise<string | null> {
   try {
@@ -37,7 +38,7 @@ export async function syncStream(camera: Camera, origin: string): Promise<string
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          url: camera.streamUrl, out_root: UPLOAD_DIR, sprite: SPRITE,
+          url: camera.streamUrl, out_root: UPLOAD_DIR, sprite: SPRITE, check_fps: camera.checkFps,
           callback_url: `${appUrl(origin)}/api/cameras/${encodeURIComponent(camera.id)}/live`,
         }),
       })
@@ -69,11 +70,12 @@ export async function streamStatus(cameraId: string): Promise<LiveStatus> {
     if (res.status === 404) return OFF;
     if (!res.ok) return { ...OFF, state: 'error', error: await serviceError(res, 'Could not read the live status.') };
     const s = (await res.json()) as {
-      state: LiveStatus['state']; error: string | null; people: number; fps: number; clips_sent: number; last_clip_at: string | null;
+      state: LiveStatus['state']; error: string | null; people: number; objects?: LiveStatus['objects'] | null; check_fps?: number;
+      fps: number; clips_sent: number; last_clip_at: string | null;
       clips_waiting?: number; down_since?: string | null; outages_last_day?: number; sop?: ServiceSop | null;
     };
     return {
-      state: s.state, error: s.error, people: s.people, fps: s.fps, clipsSent: s.clips_sent, lastClipAt: s.last_clip_at,
+      state: s.state, error: s.error, people: s.people, objects: s.objects ?? {}, checkFps: s.check_fps ?? 0, fps: s.fps, clipsSent: s.clips_sent, lastClipAt: s.last_clip_at,
       clipsWaiting: s.clips_waiting ?? 0, downSince: s.down_since ?? null, outagesLastDay: s.outages_last_day ?? 0, sop: toLiveSop(s.sop),
     };
   } catch {
@@ -98,7 +100,7 @@ export async function liveFeed(cameraId: string, signal: AbortSignal): Promise<R
   }
 }
 
-interface ClipResult { duration_s: number; fps: number; recorded_at: string; tracks: Tracks; gear: GearCheck; sop?: SopCheck }
+interface ClipResult { duration_s: number; fps: number; recorded_at: string; tracks: Tracks; objects?: ObjectTracks; gear: GearCheck; sop?: SopCheck }
 
 const clipLabel = (iso: string) => {
   const d = new Date(iso);
@@ -127,7 +129,7 @@ export async function importClip(cameraId: string, clipId: string): Promise<'kep
   }, new Date(Date.parse(result.recorded_at) + result.duration_s * 1000).toISOString());
   // Marking it completed runs the rules and stores its events.
   updateVideo(clipId, {
-    status: 'completed', durationS: result.duration_s, fps: result.fps, tracks: result.tracks, gear: result.gear, sop: result.sop,
+    status: 'completed', durationS: result.duration_s, fps: result.fps, tracks: result.tracks, objects: result.objects, gear: result.gear, sop: result.sop,
     src: assetUrl(clipId, 'video'), poster: assetUrl(clipId, 'poster'), sprite: assetUrl(clipId, 'sprite'),
   });
   if (countEvents(clipId) > 0) {

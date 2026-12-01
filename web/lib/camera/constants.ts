@@ -41,3 +41,7 @@ export const STREAM = {
   /** How often the Live view checks each camera's status. */
   pollMs: 3000,
 } as const;
+
+/** FR-A2: frames a second the models check on a camera's live stream. Higher finds things sooner but costs more CPU.
+    The default matches LIVE_FPS in vision-service/live.py. */
+export const CHECK_FPS = { min: 1, max: 5, default: 3 } as const;

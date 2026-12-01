@@ -1,13 +1,14 @@
 'use client';
 
-/* Where the camera's live picture comes from: a DVR/NVR channel or OBS (lib/camera/stream.ts), with a button that
-   tries it before it is saved. Reports the built address and anything still missing to the camera form. */
+/* Where the camera's live picture comes from: a DVR/NVR channel (found on the network or typed in) or OBS
+   (lib/camera/stream.ts), with a button that tries it before it is saved. Reports the built address and anything still missing to the camera form. */
 import { useState } from 'react';
 import { cameraApi } from '@/lib/camera/api';
 import { buildStreamUrl, DVR_DEFAULTS, OBS, parseStreamSource, PASSWORD_MASK, sourceProblem, type StreamSource } from '@/lib/camera/stream';
 import { useCamera } from '../../../camera/state';
 import { btn, cx, Icon, meta, segBtn, segWrap } from '../../../ui';
 import { field, fieldLabel } from '@/components/camera/fields';
+import { DiscoverCameras } from './discover-cameras';
 
 type Kind = StreamSource['kind'];
 type Check = { state: 'idle' } | { state: 'testing' } | { state: 'ok'; text: string } | { state: 'failed'; text: string };
@@ -62,6 +63,7 @@ export function SourceField({ cameraId, value, onChange }: {
 
       {source.kind === 'dvr' ? (
         <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2.5 max-compact:grid-cols-2">
+          <DiscoverCameras selected={source.host} disabled={readOnly} onPick={(host) => dvr({ host })} />
           <Input label="IP address" value={source.host} placeholder="192.168.18.10" mono onChange={(host) => dvr({ host: host.trim() })} />
           <Input label="RTSP port" value={String(source.port)} inputMode="numeric" onChange={(p) => dvr({ port: Number(p) || 0 })} />
           <Input label="Channel" value={String(source.channel)} inputMode="numeric" onChange={(c) => dvr({ channel: Number(c) || 0 })} />
