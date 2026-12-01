@@ -37,7 +37,7 @@ function useLiveStatus(cameraId: string, onClip: () => void): LiveStatus | null 
         if (s.lastClipAt && lastClip.current && s.lastClipAt !== lastClip.current) clipRef.current();
         lastClip.current = s.lastClipAt;
       })
-      .catch((err: Error) => { if (!stopped) setStatus({ state: 'error', error: err.message, people: 0, fps: 0, clipsSent: 0, lastClipAt: null, sop: null }); });
+      .catch((err: Error) => { if (!stopped) setStatus({ state: 'error', error: err.message, people: 0, fps: 0, clipsSent: 0, lastClipAt: null, clipsWaiting: 0, sop: null }); });
     void poll();
     const timer = setInterval(poll, STREAM.pollMs);
     return () => { stopped = true; clearInterval(timer); };
@@ -80,6 +80,11 @@ function LiveTile({ camera, onOpen }: { camera: Camera; onOpen: (cameraId: strin
           <Chip tone={st.tone}>{st.label}</Chip>
         </span>
         {status?.error ? <span className={cx(meta, 'text-act')} role="alert">{status.error}</span> : null}
+        {status?.clipsWaiting ? (
+          <span className={cx(meta, 'text-watch-ink')} role="status">
+            {status.clipsWaiting} {status.clipsWaiting === 1 ? 'clip' : 'clips'} kept on the analysis computer, to send when the connection returns
+          </span>
+        ) : null}
         {live ? (
           <span className={meta}>
             Checking {status.fps ? `${status.fps}` : '…'} frames a second · {liveEvents.length} {liveEvents.length === 1 ? 'event' : 'events'} saved{open ? `, ${open} to review` : ''}

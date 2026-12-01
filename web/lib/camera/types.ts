@@ -116,6 +116,8 @@ export interface LiveStatus {
   fps: number;
   clipsSent: number;
   lastClipAt: string | null;
+  /** Clips the vision service is holding because it could not reach this app; sent when it can (FR-B5). */
+  clipsWaiting: number;
   /** The last station SOP check; null when the SOP models are not installed or no check has run yet. */
   sop: LiveSop | null;
 }

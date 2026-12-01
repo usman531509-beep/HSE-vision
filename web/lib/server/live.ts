@@ -9,7 +9,7 @@ import { countEvents, deleteVideo, getVideo, insertVideo, updateVideo, UPLOAD_DI
 import { requestEvidence } from './evidence';
 import { appUrl, service, SERVICE_DOWN, SERVICE_URL, serviceError } from './vision';
 
-const OFF: LiveStatus = { state: 'off', error: null, people: 0, fps: 0, clipsSent: 0, lastClipAt: null, sop: null };
+const OFF: LiveStatus = { state: 'off', error: null, people: 0, fps: 0, clipsSent: 0, lastClipAt: null, clipsWaiting: 0, sop: null };
 
 /** The vision service's SOP snapshot (snake_case) in the app's shape. */
 interface ServiceSop {
@@ -69,9 +69,13 @@ export async function streamStatus(cameraId: string): Promise<LiveStatus> {
     if (res.status === 404) return OFF;
     if (!res.ok) return { ...OFF, state: 'error', error: await serviceError(res, 'Could not read the live status.') };
     const s = (await res.json()) as {
-      state: LiveStatus['state']; error: string | null; people: number; fps: number; clips_sent: number; last_clip_at: string | null; sop?: ServiceSop | null;
+      state: LiveStatus['state']; error: string | null; people: number; fps: number; clips_sent: number; last_clip_at: string | null;
+      clips_waiting?: number; sop?: ServiceSop | null;
     };
-    return { state: s.state, error: s.error, people: s.people, fps: s.fps, clipsSent: s.clips_sent, lastClipAt: s.last_clip_at, sop: toLiveSop(s.sop) };
+    return {
+      state: s.state, error: s.error, people: s.people, fps: s.fps, clipsSent: s.clips_sent, lastClipAt: s.last_clip_at,
+      clipsWaiting: s.clips_waiting ?? 0, sop: toLiveSop(s.sop),
+    };
   } catch {
     return { ...OFF, state: 'error', error: SERVICE_DOWN };
   }
@@ -96,9 +100,12 @@ const clipLabel = (iso: string) => {
 };
 
 /** Imports a clip the vision service finished. Only clips that produce events are kept: they are the evidence.
-    Reads the result from our own upload folder, so a forged call can only import a clip that is really there. */
+    Reads the result from our own upload folder, so a forged call can only import a clip that is really there.
+    Asking again for a clip already imported answers 'kept': the service resends when it never saw our answer
+    (FR-B5), and must not then delete a clip we have. */
 export async function importClip(cameraId: string, clipId: string): Promise<'kept' | 'dropped' | 'missing'> {
-  if (!CLIP_ID.test(clipId) || getVideo(clipId)) return 'missing';
+  if (!CLIP_ID.test(clipId)) return 'missing';
+  if (getVideo(clipId)) return 'kept';
   const dir = uploadDir(clipId);
   let result: ClipResult;
   try {
@@ -110,7 +117,7 @@ export async function importClip(cameraId: string, clipId: string): Promise<'kep
   insertVideo({
     id: clipId, cameraId, fileName: `${cameraId.replace(/\s+/g, '').toLowerCase()}_live_${stamp}.mp4`, src: '',
     recordedAt, durationS: result.duration_s, fps: result.fps, status: 'uploaded',
-  });
+  }, new Date(Date.parse(result.recorded_at) + result.duration_s * 1000).toISOString());
   // Marking it completed runs the rules and stores its events.
   updateVideo(clipId, {
     status: 'completed', durationS: result.duration_s, fps: result.fps, tracks: result.tracks, gear: result.gear, sop: result.sop,

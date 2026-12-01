@@ -16,7 +16,6 @@ import shutil
 import subprocess
 import threading
 import time
-import urllib.request
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -25,6 +24,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+import outbox
 import pipeline
 import ppe
 import sop
@@ -249,6 +249,7 @@ class Status:
     fps: float = 0.0                    # frames actually analysed per second; below LIVE_FPS means the machine is too slow
     clips_sent: int = 0
     last_clip_at: str | None = None
+    clips_waiting: int = 0              # clips kept here because the web app could not be reached (outbox.py)
     sop: dict | None = None             # the last SOP check (sop.Observer.snapshot), for the live view's side panel
 
 
@@ -379,16 +380,21 @@ class Stream:
             segment.discard()
 
     def _send(self, segment: _Segment, sprite: pipeline.Sprite) -> None:
-        """Finishes a clip and tells the web app to import it. A clip with nobody in it is dropped."""
+        """Finishes a clip and tells the web app to import it. A clip with nobody in it is dropped. If the app cannot
+        be reached, the clip is kept and sent later (outbox.py)."""
         if segment.finish(sprite) is None:
             return
-        try:
-            url = f"{self.cfg.callback_url}/{segment.video_id}"
-            urllib.request.urlopen(urllib.request.Request(url, data=b"", method="POST"), timeout=30).close()
+        url = f"{self.cfg.callback_url}/{segment.video_id}"
+        result = outbox.deliver(url)
+        if result:
             self.status.clips_sent += 1
             self.status.last_clip_at = datetime.now(timezone.utc).isoformat()
-        except Exception as err:
-            log.warning("stream %s: web app did not take clip %s: %s", self.cfg.camera_id, segment.video_id, err)
+        elif result is False:
+            log.warning("stream %s: web app not reachable; clip %s kept to send later", self.cfg.camera_id, segment.video_id)
+            outbox.keep(segment.dir, url)
+            self.status.clips_waiting += 1
+        else:
+            log.warning("stream %s: web app refused clip %s", self.cfg.camera_id, segment.video_id)
             shutil.rmtree(segment.dir, ignore_errors=True)
 
 
@@ -399,6 +405,12 @@ class Streams:
         self.file = state_file
         self.lock = threading.Lock()
         self.running: dict[str, Stream] = {}
+        self.roots: set[Path] = set()   # output folders seen, so clips waiting there are sent even after a camera stops
+        outbox.start(lambda: set(self.roots), self._count_waiting)
+
+    def _count_waiting(self, counts: dict[str, int]) -> None:
+        for stream in list(self.running.values()):
+            stream.status.clips_waiting = counts.get(stream.cfg.callback_url, 0)
 
     def resume(self) -> None:
         if not self.file.is_file():
@@ -428,6 +440,7 @@ class Streams:
         return self.running.get(camera_id)
 
     def _start(self, cfg: StreamConfig) -> None:
+        self.roots.add(Path(cfg.out_root))
         stream = Stream(cfg)
         self.running[cfg.camera_id] = stream
         stream.start()

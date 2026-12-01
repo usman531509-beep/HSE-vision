@@ -100,7 +100,10 @@ analyse that stream:
 - **Event evidence (FR-B4):** for each event the web app asks `POST /evidence` for a clip from 10 s before to 10 s
   after it and a key frame with the finding boxed (`evidence.py`). They are cut from the stored clip or upload, so a
   clip is 10 to 20 s, and written to `<video dir>/events/`.
-- Running streams are saved to `streams.json` and restart with the service; a lost connection is retried every 5 s.
+- **Offline (FR-B5):** if the web app cannot be reached, a finished clip is kept with a `pending.json` beside it and
+  sent again every 30 s, oldest first (`outbox.py`). Pending clips survive a restart; after 7 days they are deleted so
+  the disk cannot fill. The Live tab shows how many are waiting.
+- Running streams are saved to `streams.json` and restart with the service; a lost camera connection is retried every 5 s.
   The file holds DVR passwords, so it is git-ignored. Keep it on the analysis machine only. The web app never sends
   the password to a browser.
 

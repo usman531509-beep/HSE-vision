@@ -293,11 +293,13 @@ function inTransaction<T>(conn: DatabaseSync, work: () => T): T {
   }
 }
 
-export function insertVideo(v: Video): Video {
+/** `createdAt`: when the footage ended, for a live clip that may arrive late (FR-B5); defaults to now.
+    Live clips' real times come from it (see startedAt), so repeats still merge correctly after an outage. */
+export function insertVideo(v: Video, createdAt: string = new Date().toISOString()): Video {
   db().prepare(
     `INSERT INTO videos (id, camera_id, file_name, src, recorded_at, duration_s, fps, status, progress, error, created_at)
      VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-  ).run(v.id, v.cameraId, v.fileName, v.src, v.recordedAt, v.durationS, v.fps, v.status, v.progress ?? 0, v.error ?? null, new Date().toISOString());
+  ).run(v.id, v.cameraId, v.fileName, v.src, v.recordedAt, v.durationS, v.fps, v.status, v.progress ?? 0, v.error ?? null, createdAt);
   return v;
 }
 
