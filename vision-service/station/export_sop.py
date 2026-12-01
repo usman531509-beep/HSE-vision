@@ -1,6 +1,6 @@
 """One-off: exports the team's SOP models (hse_ml registry) to ONNX for sop.py.
 
-    python export_sop.py "/path/to/hse_ml/registry"
+    python -m station.export_sop "/path/to/hse_ml/registry"      (from vision-service/)
 
 A .pt file is a Python pickle and runs code when loaded, so each one is checked against the SHA-256 recorded in the
 hse_ml registry (models.yaml, 2026-11-27) before it is opened. The service itself only ever loads the ONNX files.
@@ -12,7 +12,7 @@ import shutil
 import sys
 from pathlib import Path
 
-import sop
+from station import sop
 
 # From hse_ml registry/models.yaml.
 PT_SHA256 = {

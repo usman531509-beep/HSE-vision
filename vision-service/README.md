@@ -7,8 +7,8 @@ finishes. This service does pipeline steps 1–4:
 1. **Video**: converts the clip to 1280×720, 25 fps, H.264, and makes a poster and an evidence-thumbnail sheet
 2. **Frames**: counts the frames to check
 3. **Detect**: finds people, cars, motorcycles and bottles in each frame (YOLO, see [Objects](#objects)), and helmets,
-   vests, gloves and masks 2.5 times a second (PPE model). Checks the petrol-station SOP rules once a second, if the
-   SOP models are installed (see [Petrol-station SOP](#petrol-station-sop))
+   vests, gloves and masks 2.5 times a second (PPE model). With the station pack on, also checks the petrol-station
+   SOP rules once a second, if the SOP models are installed (see [Station pack](#station-pack))
 4. **Track**: gives each person and object a temporary number across frames (ByteTrack)
 
 ## Objects
@@ -45,11 +45,27 @@ Tested on the three sample clips:
 Every gear result is a "possible missing gear" event for a person to review, but before relying on it, test on real
 footage from the site and fine-tune on labelled site footage if needed (see `HSE_Camera_Module_Docs/02_MODELS_AND_DATASETS.md`).
 
-## Petrol-station SOP
+## Station pack
+
+Everything specific to petrol stations lives in `station/`, kept apart from the core so it can become its own project.
+The core (people, objects, gear, live streams, clips, evidence, discovery) runs on any site without it.
+
+- **One hook point:** `packs.py` is the only core file that imports `station`. A pack implements `packs.Pack`
+  (`name`, `health()`, `checker(live)`), and its checker `packs.Checker` (`interval_s`, `observe(t, frame)`,
+  `result(events)`, `snapshot()`, `draw(view)`). The core calls the checker on sampled upload frames and, for live
+  streams, on its own thread at `interval_s` (never more often than the camera's check rate); its events keep a live
+  clip even with nobody in it.
+- **On / off:** on by default; `VISION_STATION=off` switches it off. If the package fails to import, the error is
+  logged and the service runs without it. Removing the `station/` folder leaves a working core.
+- **What the web app gets:** results carry `sop: {checked, events: [{type, t, confidence, since_s, box}]}`, the live
+  status `sop: {unloading, detections, rules}`, and `/health` lists `packs` and `sop_models`. With the pack off, or
+  no SOP model installed, results and status carry `sop: null`.
+
+### SOP rules
 
 Checks fuel-tanker unloading and site safety with the team's own YOLO26 models (hse_ml v1.0.0, trained 2026-11-27 on
 the devserver) and the rules from hse_ml `configs/sop_rules.yaml`. The rules are **proposed, not the official station
-SOP**. Code: `sop.py`.
+SOP**. Code: `station/sop.py`.
 
 | Event | Rule | Needs | Raised after |
 |---|---|---|---|
@@ -84,12 +100,12 @@ The models are not in git (`models/` is ignored). Get the hse_ml folder from the
 
 ```bash
 pip install onnx onnxslim
-python export_sop.py "/path/to/hse_ml/registry"      # writes models/sop/<name>.onnx and prints their SHA-256
+python -m station.export_sop "/path/to/hse_ml/registry"   # from vision-service/; writes models/sop/<name>.onnx and prints their SHA-256
 ```
 
-`export_sop.py` checks each `.pt` against the SHA-256 in the hse_ml registry before opening it (a `.pt` file is a
+`station/export_sop.py` checks each `.pt` against the SHA-256 in the hse_ml registry before opening it (a `.pt` file is a
 Python pickle and can run code). The service loads only the ONNX files and refuses one whose SHA-256 differs from the
-value pinned in `sop.MODELS`. After a retrain: export again and pin the new values.
+value pinned in `station/sop.py` `MODELS`. The models stay in `models/sop/` (git-ignored), outside the package. After a retrain: export again and pin the new values.
 
 **Licence:** detector_v4 and the site model learned from GSO-Net, which is **CC BY-NC 4.0 (non-commercial)**; the
 site model's ROADWork data has a licence conflict; all the models are Ultralytics YOLO (AGPL-3.0). Fine for a
@@ -104,7 +120,7 @@ analyse that stream:
   `ffmpeg` process (RTSP over TCP, 10 frames a second), so a camera sending broken video cannot crash the service.
 - **Check rate (FR-A2):** each camera has its own number of frames checked a second for people and objects (1 to 5,
   set in Camera setup; default 3, `VISION_LIVE_FPS` for a stream started without one). Gear is checked once a second
-  and the SOP rules at most `VISION_SOP_LIVE_FPS` a second, never more often than the camera's rate. Higher finds things
+  and the SOP rules (station pack) at most `VISION_SOP_LIVE_FPS` a second, never more often than the camera's rate. Higher finds things
   sooner but costs CPU: a laptop manages about one camera at 3, or one or two at 1. The Live tab shows the rate set and
   the rate reached; a lower reached rate means the machine is too slow for it.
 - The annotated picture is shown on the Cameras → Live tab, about 1 s behind the camera.
@@ -218,7 +234,9 @@ uvicorn app:app --host 127.0.0.1 --port 8001 --timeout-graceful-shutdown 3
 `--timeout-graceful-shutdown`: an open live view (MJPEG) otherwise keeps a stopped service running forever, and a
 second copy started next to it analyses every camera twice.
 
-Quick checks, inside the venv: `python test_discover.py` and `python test_objects.py` (or `pytest`).
+Quick checks, inside the venv: `python test_discover.py`, `python test_objects.py` and `python test_packs.py` (or
+`pytest`). `test_packs.py` runs a 2 s test clip with the pack off and on; the station half is skipped without the SOP
+models.
 
 The model weights (`yolo11s.pt`, about 20 MB, and the gear model, 45 MB) download on the first job. Check it is up with
 `http://127.0.0.1:8001/health`.
@@ -231,9 +249,10 @@ The model weights (`yolo11s.pt`, about 20 MB, and the gear model, 45 MB) downloa
 | `VISION_PPE_MODEL` | `models/ppe.onnx` | this service: where the gear model is kept |
 | `VISION_SEGMENT_SECONDS` | `30` | this service: length of each live clip |
 | `VISION_LIVE_FPS` | `3` | this service: frames checked a second on a live stream started without a camera rate (FR-A2) |
-| `VISION_SOP_MODELS` | `models/sop` | this service: where the SOP ONNX models are kept |
-| `VISION_SOP_FPS` | `1` | this service: SOP checks per second of an uploaded video |
-| `VISION_SOP_LIVE_FPS` | `1` | this service: SOP checks per second on a live stream, at most (see SOP speed) |
+| `VISION_STATION` | on | station pack: `off` runs the core without it |
+| `VISION_SOP_MODELS` | `models/sop` | station pack: where the SOP ONNX models are kept |
+| `VISION_SOP_FPS` | `1` | station pack: SOP checks per second of an uploaded video |
+| `VISION_SOP_LIVE_FPS` | `1` | station pack: SOP checks per second on a live stream, at most (see SOP speed) |
 | `VISION_STREAMS_FILE` | `streams.json` | this service: where running live streams are saved |
 | `VISION_OUTAGES_FILE` | `outages.jsonl` | this service: camera connection log |
 | `VISION_VLM_URL` | unset (off) | this service: Ollama server for AI descriptions, e.g. `http://127.0.0.1:11434` |
@@ -251,6 +270,6 @@ The model weights (`yolo11s.pt`, about 20 MB, and the gear model, 45 MB) downloa
 
 ## Licence
 
-Ultralytics YOLO and the safetyvision gear model are both AGPL-3.0, and some SOP models learned from non-commercial
+Ultralytics YOLO and the safetyvision gear model are both AGPL-3.0, and some SOP models (station pack) learned from non-commercial
 data (see [Installing the SOP models](#installing-the-sop-models)). Check the licence terms with the company before
 using it in a commercial product.
