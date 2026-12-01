@@ -9,6 +9,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
+import { HALL_SENSORS } from '@/lib/iot/hall';
+import type { PointStatus } from '@/lib/iot/sensor-map';
 
 export type Level = 'High' | 'Medium' | 'Low';
 export interface Detection { id: string; label: string; sev: Level; conf: number }
@@ -26,7 +28,7 @@ export interface SimTick {
   camCounts: Record<string, { people: number; alerts: number }>;
   detections: Detection[];
 }
-export interface SimOptions { cones: boolean; zones: boolean; labels: boolean; paused: boolean }
+export interface SimOptions { cones: boolean; zones: boolean; labels: boolean; sensors: boolean; paused: boolean }
 
 /* ---------------- palette ---------------- */
 const C = {
@@ -229,12 +231,32 @@ function tagEl(text: string, kind: 'person' | 'zone' | 'cam') {
   return { el, dot, label };
 }
 
+/* ---------------- sensor markers ---------------- */
+/** Existing machine data is ink, new sensors are lime, "sometimes" points are hollow. */
+const SENSOR_COLOR: Record<PointStatus, number> = { existing: 0x141414, sometimes: 0xffffff, new: 0xc8e04a };
+const SENSOR_CHIP: Record<PointStatus, string> = {
+  existing: 'bg-[#141414] text-white',
+  sometimes: 'bg-white text-[#141414] border border-dashed border-[#141414]',
+  new: 'bg-[#e4f47a] text-[#3f4a00]',
+};
+const CHIP_ON = ['outline', 'outline-2', 'outline-offset-2', 'outline-[#c8343d]'];
+
+function sensorChip(code: string, status: PointStatus, label: string, onPick: () => void) {
+  const el = document.createElement('button');
+  el.type = 'button';
+  el.textContent = code;
+  el.setAttribute('aria-label', label);
+  el.className = `pointer-events-auto cursor-pointer select-none whitespace-nowrap rounded-[4px] px-1.5 py-px font-mono text-[10px] font-semibold shadow-sm focus-visible:outline-2 focus-visible:outline-[#141414] ${SENSOR_CHIP[status]}`;
+  el.addEventListener('click', onPick);
+  return el;
+}
+
 /* ---------------- engine ---------------- */
 export function createSim(
   host: HTMLElement,
   feedHost: HTMLElement,
   overlay: HTMLCanvasElement,
-  cb: { onTick: (t: SimTick) => void; onEvent: (e: SimEvent) => void; onPickCam: (id: string) => void },
+  cb: { onTick: (t: SimTick) => void; onEvent: (e: SimEvent) => void; onPickCam: (id: string) => void; onPickSensor: (tag: string) => void },
 ) {
   const disposers: (() => void)[] = [];
   const runId = Math.random().toString(36).slice(2, 8);
@@ -492,8 +514,24 @@ export function createSim(
     return { ...c, cam, body, housing, cone, coneMat, lines, lineMat, led, tag: tg };
   });
 
+  /* sensors: a marker on a stem from the floor and a clickable code chip; main view only (layer 1), never in camera feeds */
+  const sensorRoot = new THREE.Group(); scene.add(sensorRoot);
+  const stemMat = new THREE.LineBasicMaterial({ color: 0x141414, transparent: true, opacity: 0.35 });
+  const markerGeo = new THREE.SphereGeometry(0.2, 16, 12);
+  const sensors = HALL_SENSORS.map((s) => {
+    const [x, y, z] = s.pos;
+    const marker = new THREE.Mesh(markerGeo, new THREE.MeshBasicMaterial({ color: SENSOR_COLOR[s.status] }));
+    marker.position.set(x, y, z); marker.layers.set(1); marker.userData.sensor = s.tag; sensorRoot.add(marker);
+    const stem = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, 0, z), new THREE.Vector3(x, y, z)]), stemMat);
+    stem.layers.set(1); sensorRoot.add(stem);
+    const chip = sensorChip(s.code, s.status, `${s.tag}: ${s.data}`, () => cb.onPickSensor(s.tag));
+    const tag = new CSS2DObject(chip); tag.position.set(x, y + 0.45, z); tag.center.set(0.5, 1); sensorRoot.add(tag);
+    return { ...s, marker, chip };
+  });
+  let selectedSensor: string | null = null;
+
   /* ---------------- options + state ---------------- */
-  const opts: SimOptions = { cones: true, zones: true, labels: true, paused: false };
+  const opts: SimOptions = { cones: true, zones: true, labels: true, sensors: true, paused: false };
   let selected = 'CAM 03';
   const startClock = 18 * 3600 + 44 * 60 + 10;
   let simT = 0;
@@ -707,10 +745,14 @@ export function createSim(
     const r = renderer.domElement.getBoundingClientRect();
     mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(mouse, camera); ray.far = Infinity; ray.layers.enableAll();
-    const hit = ray.intersectObjects(cctv.map((c) => c.body), true)[0];
+    const targets: THREE.Object3D[] = cctv.map((c) => c.body);
+    if (opts.sensors) targets.push(...sensors.map((s) => s.marker));
+    const hit = ray.intersectObjects(targets, true)[0];
     ray.layers.set(0);
     const id = hit?.object.userData.cam as string | undefined;
+    const tag = hit?.object.userData.sensor as string | undefined;
     if (id) cb.onPickCam(id);
+    else if (tag) cb.onPickSensor(tag);
   };
   renderer.domElement.addEventListener('pointerdown', onDown);
   renderer.domElement.addEventListener('pointerup', onUp);
@@ -823,6 +865,23 @@ export function createSim(
     set<K extends keyof SimOptions>(k: K, v: SimOptions[K]) {
       opts[k] = v;
       if (k === 'labels') labels.domElement.style.display = v ? '' : 'none';
+      if (k === 'sensors') sensorRoot.visible = Boolean(v);
+    },
+    /** Highlight one sensor (or none) in the model. */
+    selectSensor(tag: string | null) {
+      selectedSensor = tag;
+      for (const s of sensors) {
+        const on = s.tag === selectedSensor;
+        s.marker.scale.setScalar(on ? 1.7 : 1);
+        s.chip.classList.toggle('z-10', on);
+        for (const c of CHIP_ON) s.chip.classList.toggle(c, on);
+      }
+    },
+    /** Fly the main view to look at a sensor from the south-east, above head height. */
+    flyToSensor(tag: string) {
+      const s = sensors.find((x) => x.tag === tag); if (!s) return;
+      const at = s.marker.position.clone();
+      flyTo(at.clone().add(new THREE.Vector3(6, 7, 9)), at);
     },
     home() { flyTo(HOME.pos.clone(), HOME.target.clone()); },
     /** Fly the main view to stand just behind the selected camera. */

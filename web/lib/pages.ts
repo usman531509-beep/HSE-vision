@@ -1,5 +1,5 @@
 import {
-  BookOpen, Box, Cctv, ChartColumn, ClipboardCheck, FileLock2, Files, GraduationCap, LayoutDashboard, ListTodo, MessageSquareText, Mic, ShieldAlert, ShieldCheck, Thermometer, TriangleAlert, type LucideIcon,
+  BookOpen, Box, Cctv, ChartColumn, ClipboardCheck, FileLock2, Files, GraduationCap, LayoutDashboard, ListTodo, MessageSquareText, Mic, RadioTower, ShieldAlert, ShieldCheck, Thermometer, TriangleAlert, type LucideIcon,
 } from 'lucide-react';
 import type { Tone } from './data';
 
@@ -11,6 +11,7 @@ export const PAGES: PageDef[] = [
   { id: 'cameras', href: '/camera', nav: 'Cameras', title: 'Cameras', icon: Cctv },
   { id: 'voice', href: '/voice', nav: 'Voice reporting', title: 'Voice reporting', icon: Mic, count: ['2', 'watch'] },
   { id: 'spatial', href: '/spatial', nav: 'Spatial view', title: 'Spatial view', icon: Box },
+  { id: 'sensors', href: '/sensors', nav: 'Sensor map', title: 'Sensor map', icon: RadioTower },
   { id: 'heat', href: '/heat', nav: 'Heat risk', title: 'Heat risk', icon: Thermometer },
   { id: 'incidents', href: '/incidents', nav: 'Incidents', title: 'Incidents', icon: TriangleAlert, count: ['2', 'act'] },
   { id: 'hira', href: '/hira', nav: 'Hazard & risk', title: 'Hazard ID & risk assessment', icon: ShieldAlert, count: ['1', 'act'] },
