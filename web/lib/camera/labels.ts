@@ -1,6 +1,8 @@
 /* Words and levels for the camera module, declared once. */
 import type { Tone } from '../data';
-import type { CameraEvent, EventType, Gear, Processing, Review, SopRule, TrackedObject, Zone, ZoneKind } from './types';
+import type { EventDef, ZoneKindDef } from './pack';
+import { PACKS } from './packs';
+import type { CameraEvent, CoreEventType, CoreZoneKind, EventType, Gear, Processing, Review, TrackedObject, Zone, ZoneKind } from './types';
 
 export const GEAR_LABEL: Record<Gear, string> = { helmet: 'Helmet', vest: 'Safety vest', gloves: 'Gloves', hairnet: 'Hairnet', mask: 'Face mask' };
 /** Objects the detector tracks besides people (FR-B1). */
@@ -9,63 +11,47 @@ export const GEARS = Object.keys(GEAR_LABEL) as Gear[];
 /** Gear the vision service's model can see; keep in step with CLASSES in vision-service/ppe.py. */
 export const MODEL_GEAR: readonly Gear[] = ['helmet', 'vest', 'gloves', 'mask'];
 
-export const EVENT: Record<EventType, { label: string; short: string; tone: Tone }> = {
-  restricted_zone_entry: { label: 'Restricted-area entry', short: 'Restricted area', tone: 'act' },
-  tank_area_entry: { label: 'Person in the tank area', short: 'Tank area', tone: 'act' },
-  generator_entry: { label: 'Person at the generator', short: 'Generator', tone: 'act' },
-  possible_missing_ppe: { label: 'Possible missing gear', short: 'Safety gear', tone: 'watch' },
-  fire_smoke: { label: 'Fire or smoke', short: 'Fire / smoke', tone: 'act' },
-  smoking: { label: 'Smoking at the station', short: 'Smoking', tone: 'act' },
-  spill: { label: 'Fuel spill near the tanker', short: 'Spill', tone: 'act' },
-  tanker_moved: { label: 'Tanker moved during unloading', short: 'Tanker moved', tone: 'act' },
-  no_extinguisher: { label: 'No extinguisher near the tanker', short: 'No extinguisher', tone: 'watch' },
-  no_attendant: { label: 'No attendant near the tanker', short: 'No attendant', tone: 'watch' },
-  no_cones: { label: 'Tanker not coned off', short: 'No cones', tone: 'watch' },
-  no_vest: { label: 'No vest near the tanker', short: 'No vest', tone: 'watch' },
+/** The core's own event types. Packs add theirs (packs.ts); look any type up with eventDef. */
+const CORE_EVENTS: Record<CoreEventType, EventDef> = {
+  restricted_zone_entry: { label: 'Restricted-area entry', short: 'Restricted area', tone: 'act', severity: 'high' },
+  possible_missing_ppe: { label: 'Possible missing gear', short: 'Safety gear', tone: 'watch', severity: 'medium' },
 };
+/** The core's types, each with its own filter and analytics column. */
+export const CORE_EVENT_TYPES = Object.keys(CORE_EVENTS) as CoreEventType[];
+const EVENTS: Record<string, EventDef> = Object.assign({}, CORE_EVENTS, ...PACKS.map((p) => p.events));
+/** Event types in use (core first, then each pack's), for filters, reclassifying, rule modes and training classes. */
+export const EVENT_TYPES = Object.keys(EVENTS) as EventType[];
+export const isEventType = (type: unknown): type is EventType => typeof type === 'string' && Object.prototype.hasOwnProperty.call(EVENTS, type);
+/** How an event type is shown and ranked. A stored type no pack in use knows (its pack is switched off) is shown by
+    its name, at medium severity, so old data never breaks a screen. */
+export const eventDef = (type: string): EventDef =>
+  (isEventType(type) ? EVENTS[type] : undefined) ?? { label: type.replaceAll('_', ' '), short: type.replaceAll('_', ' '), tone: 'off', severity: 'medium' };
+/** Groups of event types (EventDef.group), each one filter and one analytics column. */
+export const EVENT_GROUPS = [...new Set(Object.values(EVENTS).flatMap((d) => (d.group ? [d.group] : [])))];
+export const groupOf = (type: string): string | undefined => eventDef(type).group;
 
-/** Area kinds (FR-B2): what each is called and, in one line, what the rules do with it. `tone` colours the area:
-    kinds that raise an event on entry use the warning red, context-only kinds amber. */
-export const ZONE_KIND: Record<ZoneKind, { label: string; hint: string; tone: 'act' | 'watch' }> = {
-  restricted: { label: 'Restricted area', hint: 'Anyone walking in is an event.', tone: 'act' },
-  tank_area: { label: 'Tank area', hint: 'Underground tank fill points and vents. Anyone walking in is a high-severity event.', tone: 'act' },
-  generator: { label: 'Generator', hint: 'Generator or electrical room. Anyone walking in is a high-severity event.', tone: 'act' },
-  decant: { label: 'Decant bay', hint: 'Where the tanker unloads. People belong here; events inside it say so, to help judge SOP findings.', tone: 'watch' },
-  pump_island: { label: 'Pump island', hint: 'Customers and attendants belong here, so no event by itself; events inside it say so.', tone: 'watch' },
+/** Area kinds (FR-B2). The core has restricted areas; packs add theirs. `tone` colours the area: kinds that raise an
+    event on entry use the warning red, context-only kinds amber. */
+const CORE_ZONE_KINDS: Record<CoreZoneKind, ZoneKindDef> = {
+  restricted: { label: 'Restricted area', hint: 'Anyone walking in is an event.', tone: 'act', entry: 'restricted_zone_entry' },
 };
+const ZONE_KIND: Record<string, ZoneKindDef> = Object.assign({}, CORE_ZONE_KINDS, ...PACKS.map((p) => p.zoneKinds));
+/** Area kinds that can be drawn now. */
 export const ZONE_KINDS = Object.keys(ZONE_KIND) as ZoneKind[];
+/** An area kind; one whose pack is switched off is shown by its name and raises nothing. */
+export const zoneKindDef = (kind: string): ZoneKindDef =>
+  (ZONE_KINDS as string[]).includes(kind) ? ZONE_KIND[kind] : { label: kind.replaceAll('_', ' '), hint: '', tone: 'watch' };
 
-/** The SOP rule behind each SOP event, worded as the rule (hse_ml configs/sop_rules.yaml; PROPOSED, not the official station SOP). */
-export const SOP_RULE: Record<SopRule, string> = {
-  tanker_moved: 'Tanker stays still during unloading',
-  no_extinguisher: 'Extinguisher near the tanker during unloading',
-  no_attendant: 'Attendant near the tanker during unloading',
-  no_cones: 'Cones or barriers on at least 2 sides of the tanker',
-  no_vest: 'Everyone near the tanker wears a vest',
-  fire_smoke: 'No fire or smoke anywhere',
-  smoking: 'No smoking at the station',
-  spill: 'No fuel spill near the tanker',
-};
-export const isSop = (type: EventType): type is SopRule => type in SOP_RULE;
-/** What the SOP models detect, by their class names (vision-service/sop.py MODELS). */
-export const SOP_CLASS_LABEL: Record<string, string> = {
-  tanker: 'Tanker', person: 'Person', extinguisher: 'Extinguisher', cone: 'Cone', barrier: 'Barrier', vest: 'Vest',
-  no_vest: 'No vest', fire: 'Fire', smoke: 'Smoke', spill: 'Spill', cigarette: 'Cigarette', smoking_person: 'Person smoking',
-};
-/** Classes that are themselves a hazard, shown in the warning colour in the live panel. */
-export const SOP_HAZARD_CLASSES = new Set(['no_vest', 'fire', 'smoke', 'spill', 'cigarette', 'smoking_person']);
 /** The rule an event broke, in words, for the event detail and the triage console. */
 export function ruleOf(event: Pick<CameraEvent, 'type' | 'zoneId' | 'gear'>, zones: Zone[]): string {
-  if (isSop(event.type)) return SOP_RULE[event.type];
+  const def = eventDef(event.type);
+  if (def.rule) return def.rule;
   if (event.zoneId) {
     const zone = zones.find((z) => z.id === event.zoneId);
-    return `Stay out of ${zone?.name ?? 'restricted area'}${zone ? ` (${ZONE_KIND[zone.kind].label.toLowerCase()})` : ''}`;
+    return `Stay out of ${zone?.name ?? 'restricted area'}${zone ? ` (${zoneKindDef(zone.kind).label.toLowerCase()})` : ''}`;
   }
-  return event.gear ? `${GEAR_LABEL[event.gear]} required` : EVENT[event.type].label;
+  return event.gear ? `${GEAR_LABEL[event.gear]} required` : def.label;
 }
-
-/** Name for all SOP events together, in filters and totals. */
-export const SOP_GROUP = 'Station SOP';
 
 export const REVIEW: Record<Review, { label: string; tone: Tone }> = {
   needs_review: { label: 'Needs review', tone: 'watch' },

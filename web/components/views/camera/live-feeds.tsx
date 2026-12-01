@@ -38,7 +38,7 @@ function useLiveStatus(cameraId: string, onClip: () => void): LiveStatus | null 
         if (s.lastClipAt && lastClip.current && s.lastClipAt !== lastClip.current) clipRef.current();
         lastClip.current = s.lastClipAt;
       })
-      .catch((err: Error) => { if (!stopped) setStatus({ state: 'error', error: err.message, people: 0, objects: {}, checkFps: 0, fps: 0, clipsSent: 0, lastClipAt: null, clipsWaiting: 0, downSince: null, outagesLastDay: 0, sop: null }); });
+      .catch((err: Error) => { if (!stopped) setStatus({ state: 'error', error: err.message, people: 0, objects: {}, checkFps: 0, fps: 0, clipsSent: 0, lastClipAt: null, clipsWaiting: 0, downSince: null, outagesLastDay: 0 }); });
     void poll();
     const timer = setInterval(poll, STREAM.pollMs);
     return () => { stopped = true; clearInterval(timer); };
@@ -97,7 +97,7 @@ function LiveTile({ camera, onOpen }: { camera: Camera; onOpen: (cameraId: strin
         {status ? <OutageLog cameraId={camera.id} downSince={status.downSince} lastDay={status.outagesLastDay} /> : null}
       </figcaption>
     </figure>
-    {live ? <LivePanel sop={status.sop} objects={status.objects} /> : null}
+    {live ? <LivePanel status={status} /> : null}
     </div>
   );
 }

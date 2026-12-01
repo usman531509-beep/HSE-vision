@@ -4,13 +4,12 @@
    same camera, Reclassify, and Undo. Used in the event detail under Recorded analysis and in the triage console. */
 import { useState } from 'react';
 import { fmtTime } from '@/lib/camera/geometry';
-import { EVENT, REJECT_REASONS, REVIEW } from '@/lib/camera/labels';
+import { eventDef, EVENT_TYPES, REJECT_REASONS, REVIEW } from '@/lib/camera/labels';
 import type { CameraEvent, EventType, ReviewRecord } from '@/lib/camera/types';
 import { useCamera } from './state';
 import { btn, Chip, cx, link, meta } from '../ui';
 import { field, fieldLabel } from './fields';
 
-const TYPES = Object.keys(EVENT) as EventType[];
 
 export function ReviewActions({ event }: { event: CameraEvent }) {
   const { review, events } = useCamera();
@@ -42,7 +41,7 @@ export function ReviewActions({ event }: { event: CameraEvent }) {
             <label className="flex min-w-[220px] flex-1 flex-col gap-1">
               <span className={fieldLabel}>Same as which event?</span>
               <select className={cx(field, 'h-9')} value={into} onChange={(e) => setInto(e.target.value)}>
-                {targets.map((e) => <option key={e.id} value={e.id}>{EVENT[e.type].label} · {fmtTime(e.t)} · {e.videoId}</option>)}
+                {targets.map((e) => <option key={e.id} value={e.id}>{eventDef(e.type).label} · {fmtTime(e.t)} · {e.videoId}</option>)}
               </select>
             </label>
             <button type="button" className={btn('dark', 'sm')} disabled={!into} onClick={() => decide({ review: 'merged', mergedInto: into })}>Merge</button>
@@ -74,7 +73,7 @@ export function ReviewActions({ event }: { event: CameraEvent }) {
             review(event.id, { review: event.review, reason: event.reason, mergedInto: event.mergedInto, reclass: to === detected ? undefined : to });
           }}
         >
-          {TYPES.map((t) => <option key={t} value={t}>{EVENT[t].label}{t === detected ? ' (detected)' : ''}</option>)}
+          {EVENT_TYPES.map((t) => <option key={t} value={t}>{eventDef(t).label}{t === detected ? ' (detected)' : ''}</option>)}
         </select>
       </label>
     </div>

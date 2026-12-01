@@ -1,6 +1,6 @@
 /* Drawing on top of a camera frame, in video pixels. Shared by the player and the zone editor. */
 import type { ReactNode } from 'react';
-import { BOX_COLOR, DRAFT_COLOR, ZONE_KIND } from '@/lib/camera/labels';
+import { BOX_COLOR, DRAFT_COLOR, zoneKindDef } from '@/lib/camera/labels';
 import { FRAME } from '@/lib/camera/geometry';
 import type { BoxView } from '@/lib/camera/status';
 import type { Point, Zone } from '@/lib/camera/types';
@@ -24,7 +24,7 @@ function Tag({ x, y, text, fill, ink = '#111' }: { x: number; y: number; text: s
 
 export function ZoneShape({ zone, label = true, highlight = false }: { zone: Zone; label?: boolean; highlight?: boolean }) {
   const top = zone.points.reduce((a, b) => (b.y < a.y ? b : a));
-  const color = BOX_COLOR[ZONE_KIND[zone.kind].tone];
+  const color = BOX_COLOR[zoneKindDef(zone.kind).tone];
   return (
     <g>
       <polygon points={pts(zone.points)} fill={color} fillOpacity={0.18} stroke={color} strokeWidth={highlight ? 5 : 3} strokeDasharray="14 9" />

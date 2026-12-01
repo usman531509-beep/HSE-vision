@@ -1,12 +1,17 @@
 'use client';
 
-import { EVENT, isSop, PROCESSING, REVIEW, REVIEWS, SOP_GROUP } from '@/lib/camera/labels';
+import { CORE_EVENT_TYPES, EVENT_GROUPS, eventDef, groupOf, PROCESSING, REVIEW, REVIEWS } from '@/lib/camera/labels';
 import { liveOnly } from '@/lib/camera/rule-modes';
 import type { CameraEvent } from '@/lib/camera/types';
 import { useCamera } from '../../camera/state';
 import { Card, Cells, Chip, Legend, meta, Num, Sq, Table } from '../../ui';
 
 const count = (events: CameraEvent[], f: (e: CameraEvent) => boolean) => events.filter(f).length;
+/** Columns of counted events: the core's own types, then one per pack group (EventDef.group). */
+const COLUMNS: [string, (e: CameraEvent) => boolean][] = [
+  ...CORE_EVENT_TYPES.map((t): [string, (e: CameraEvent) => boolean] => [eventDef(t).short, (e) => e.type === t]),
+  ...EVENT_GROUPS.map((g): [string, (e: CameraEvent) => boolean] => [g, (e) => groupOf(e.type) === g]),
+];
 
 /** Totals per camera over every video analysed in this preview. Shadow-mode rules (FR-C4) are not counted. */
 export function ByCameraCard() {
@@ -15,7 +20,7 @@ export function ByCameraCard() {
   const shadow = all.length - events.length;
   return (
     <Card tour="cam-analytics" title="By camera" sub={`Every video analysed in this preview${shadow ? ` · ${shadow} shadow-mode ${shadow === 1 ? 'event' : 'events'} not counted` : ''}`}>
-      <Table head={['Camera', 'Videos', 'People tracked', EVENT.restricted_zone_entry.short, EVENT.possible_missing_ppe.short, SOP_GROUP, 'To review']}>
+      <Table head={['Camera', 'Videos', 'People tracked', ...COLUMNS.map(([name]) => name), 'To review']}>
         {cameras.map((c) => {
           const vids = videos.filter((v) => v.cameraId === c.id);
           const done = vids.filter((v) => v.status === 'completed');
@@ -32,9 +37,7 @@ export function ByCameraCard() {
               </td>
               <td>{vids.length}</td>
               <td>{done.length ? people : '–'}</td>
-              <td>{done.length ? count(ev, (e) => e.type === 'restricted_zone_entry' && e.review !== 'false_alarm') : '–'}</td>
-              <td>{done.length ? count(ev, (e) => e.type === 'possible_missing_ppe' && e.review !== 'false_alarm') : '–'}</td>
-              <td>{done.length ? count(ev, (e) => isSop(e.type) && e.review !== 'false_alarm') : '–'}</td>
+              {COLUMNS.map(([name, f]) => <td key={name}>{done.length ? count(ev, (e) => f(e) && e.review !== 'false_alarm') : '–'}</td>)}
               <td>
                 {!vids.length ? <Chip tone="off">No video</Chip>
                   : busy ? <Chip tone={PROCESSING[busy.status].tone}>{PROCESSING[busy.status].label}</Chip>

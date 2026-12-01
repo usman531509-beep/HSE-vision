@@ -1,5 +1,5 @@
-/* Evidence frame for an event: the nearest still from the video's contact sheet, with the person's (or SOP finding's) box on it. */
-import { BOX_COLOR, EVENT } from '@/lib/camera/labels';
+/* Evidence frame for an event: the nearest still from the video's contact sheet, with the person's (or pack finding's) box on it. */
+import { BOX_COLOR, eventDef } from '@/lib/camera/labels';
 import { boxOf, FRAME } from '@/lib/camera/geometry';
 import { SPRITE } from '@/lib/camera/constants';
 import type { CameraEvent, Video } from '@/lib/camera/types';
@@ -12,7 +12,7 @@ export function Evidence({ event, video, className }: { event: CameraEvent; vide
   const rows = Math.ceil(Math.ceil(video.durationS / SPRITE.step) / SPRITE.cols);
   const tracked = event.box ? undefined : boxOf(video.tracks, event.trackId, event.t);
   const box = event.box ?? (tracked ? [tracked[1], tracked[2], tracked[3], tracked[4]] : undefined);
-  const tone = event.review === 'false_alarm' ? 'low' : EVENT[event.type].tone === 'act' ? 'act' : 'watch';
+  const tone = event.review === 'false_alarm' ? 'low' : eventDef(event.type).tone === 'act' ? 'act' : 'watch';
   return (
     <div
       className={className ?? 'relative aspect-video w-full overflow-hidden rounded-[10px] bg-cam'}

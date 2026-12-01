@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { EVENT, GEAR_LABEL, isSop, REVIEW, ruleOf, SOP_GROUP } from '@/lib/camera/labels';
+import { CORE_EVENT_TYPES, EVENT_GROUPS, eventDef, GEAR_LABEL, groupOf, REVIEW, ruleOf } from '@/lib/camera/labels';
+import { PACKS } from '@/lib/camera/packs';
 import { EVENT_MERGE_WINDOW_S } from '@/lib/camera/constants';
 import { fmtTime } from '@/lib/camera/geometry';
 import type { Camera, CameraEvent, EventType, Video } from '@/lib/camera/types';
@@ -12,14 +13,20 @@ import { EventNote } from '@/components/camera/event-note';
 import { ReviewActions } from '@/components/camera/review-actions';
 import { ShadowChip } from '@/components/camera/shadow-chip';
 
-type Filter = 'all' | 'review' | 'sop' | EventType;
+/** `group:<name>`: every event type of a pack's group (EventDef.group). */
+type Filter = 'all' | 'review' | `group:${string}` | EventType;
 const FILTERS: [Filter, string][] = [
   ['all', 'All'], ['review', 'Needs review'],
-  ['restricted_zone_entry', EVENT.restricted_zone_entry.short], ['possible_missing_ppe', EVENT.possible_missing_ppe.short], ['sop', SOP_GROUP],
+  ...CORE_EVENT_TYPES.map((t): [Filter, string] => [t, eventDef(t).short]),
+  ...EVENT_GROUPS.map((g): [Filter, string] => [`group:${g}`, g]),
 ];
 
 const matches = (e: CameraEvent, f: Filter): boolean =>
-  f === 'all' || (f === 'review' ? e.review === 'needs_review' : f === 'sop' ? isSop(e.type) : e.type === f);
+  f === 'all' || (f === 'review' ? e.review === 'needs_review' : f.startsWith('group:') ? `group:${groupOf(e.type)}` === f : e.type === f);
+
+/** "No people were detected and no X was broken in this video": what the packs checked, for a video without events. */
+const nothingFound = (video: Video) =>
+  ['No people were detected', ...PACKS.flatMap((p) => p.nothingFound?.(video) ?? [])].join(' and ') + ' in this video.';
 
 /** Why some of the camera's gear rules could not be applied to this video, or null when all were. */
 function gearGap(video: Video | null, camera: Camera): string | null {
@@ -60,7 +67,7 @@ function Body({ video, total, shown, eventId, onPick }: { video: Video | null; t
     return (
       <p className="text-[13.5px]">
         {video.tracks?.frames.some(([, b]) => b.length) ? 'No events. Everyone seen in this video met the rules set for this camera.'
-          : video.sop?.checked.length ? 'No people were detected and no station SOP rule was broken in this video.' : 'No people were detected in this video.'}
+          : nothingFound(video)}
       </p>
     );
   }
@@ -72,7 +79,7 @@ function Body({ video, total, shown, eventId, onPick }: { video: Video | null; t
           <button type="button" aria-pressed={e.id === eventId} aria-expanded={e.id === eventId} onClick={() => onPick(e.id)} className={cx('grid grid-cols-[44px_minmax(0,1fr)_auto]', rowBase, rowBtn, 'border-t-0')}>
             <span className="text-[12.5px] text-muted tabular-nums">{fmtTime(e.t)}</span>
             <span className="min-w-0">
-              <b className="block truncate text-[13.5px] font-medium">{EVENT[e.type].label}</b>
+              <b className="block truncate text-[13.5px] font-medium">{eventDef(e.type).label}</b>
               <span className={cx(meta, 'block truncate')}>{e.description} · {e.confidence.toFixed(2)}{e.repeats > 1 ? ` · seen ${e.repeats}×` : ''}</span>
             </span>
             <span className="flex items-center gap-3">
@@ -99,8 +106,7 @@ function Detail({ event, video }: { event: CameraEvent; video: Video }) {
         {event.repeats > 1 ? <KV k="Seen" v={`${event.repeats} times within ${EVENT_MERGE_WINDOW_S / 60} min`} /> : null}
         <EventNote event={event} surface="bg-paper" />
         <p className={cx(meta, 'mt-2')}>
-          {isSop(event.type) ? 'Station SOP rules are proposed, not the official station SOP. Check the evidence before acting.'
-            : `person-${event.trackId} is a tracking number for this video only, not a name.`}
+          {eventDef(event.type).note ?? `person-${event.trackId} is a tracking number for this video only, not a name.`}
         </p>
         <div className="mt-3"><ReviewActions event={event} /></div>
       </div>

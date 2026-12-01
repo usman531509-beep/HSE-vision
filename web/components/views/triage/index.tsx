@@ -5,8 +5,8 @@
    queue, tagged, after the live ones, without a timer. A link can open one event: /camera/triage?event=<id>. */
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
-import { EVENT, REVIEW } from '@/lib/camera/labels';
-import { dueAt, isOpen, needsResponse, priority, priorityContexts, queueOrder, SEVERITIES, SEVERITY, SEVERITY_OF, type Severity } from '@/lib/camera/triage';
+import { eventDef, REVIEW } from '@/lib/camera/labels';
+import { dueAt, isOpen, needsResponse, priority, priorityContexts, queueOrder, SEVERITIES, SEVERITY, severityOf, type Severity } from '@/lib/camera/triage';
 import type { EventType, Review } from '@/lib/camera/types';
 import { useCamera } from '../../camera/state';
 import { BigStat } from '../../figures';
@@ -54,7 +54,7 @@ export function TriageView() {
   const contextOf = useMemo(() => priorityContexts(events, cameras, videoOf), [events, cameras, videoOf]);
   const queue = useMemo(() => queueOrder(events.filter((e) =>
     (status === 'all' || (status === 'open' ? isOpen(e) : e.review === status))
-    && (severity === 'any' || SEVERITY_OF[e.type] === severity)
+    && (severity === 'any' || severityOf(e.type) === severity)
     && (!cameraId || e.cameraId === cameraId)
     && (!type || e.type === type)), videoOf, (e) => priority(e, contextOf(e))), [events, status, severity, cameraId, type, videoOf, contextOf]);
 
@@ -91,7 +91,7 @@ export function TriageView() {
           <span className={fieldLabel}>Use case</span>
           <select className={cx(field, 'h-9 w-auto')} value={type} onChange={(e) => setType(e.target.value as EventType)}>
             <option value={ALL}>All use cases</option>
-            {types.map((t) => <option key={t} value={t}>{EVENT[t].label}</option>)}
+            {types.map((t) => <option key={t} value={t}>{eventDef(t).label}</option>)}
           </select>
         </label>
       </div>

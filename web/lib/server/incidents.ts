@@ -2,8 +2,8 @@
    from its event (camera, area, type, text), because events are rebuilt whenever rules change and may disappear;
    the evidence is referenced by video and event id. Server-only. */
 import { incidentAction } from '../camera/decisions';
-import { EVENT } from '../camera/labels';
-import { raisedAt, SEVERITY_OF } from '../camera/triage';
+import { eventDef } from '../camera/labels';
+import { raisedAt, severityOf } from '../camera/triage';
 import type { EventType, Incident, IncidentStatus, ReviewRecord } from '../camera/types';
 import { cameraDb, getCamera, getEvent, getVideo, str, type Row } from './camera-db';
 import { isShadowRule } from './rule-modes-db';
@@ -35,7 +35,7 @@ export function syncIncident(eventId: string, rec: ReviewRecord): Incident | und
   const now = new Date().toISOString();
   // A reclassified event is filed as what the reviewer says it is.
   const type = rec.reclass ?? event.type;
-  const fields = [type, SEVERITY_OF[type], EVENT[type].label, event.description] as const;
+  const fields = [type, severityOf(type), eventDef(type).label, event.description] as const;
 
   if (action === 'create') {
     const camera = getCamera(event.cameraId);

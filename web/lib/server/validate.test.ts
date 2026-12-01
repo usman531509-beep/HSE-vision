@@ -8,7 +8,7 @@ const camera = { name: 'Bay', area: '', requiredGear: [], confirmFrames: 12, str
 
 describe('area and camera validation (FR-B2, C3)', () => {
   it('takes an area kind, defaults a missing one to restricted, and refuses unknown kinds', () => {
-    expect(parseZone({ name: 'Bay 1', kind: 'decant', points })).toMatchObject({ ok: true, value: { kind: 'decant' } });
+    expect(parseZone({ name: 'Bay 1', kind: 'restricted', points })).toMatchObject({ ok: true, value: { kind: 'restricted' } });
     expect(parseZone({ name: 'Bay 1', points })).toMatchObject({ ok: true, value: { kind: 'restricted' } });
     expect(parseZone({ name: 'Bay 1', kind: 'car_park', points }).ok).toBe(false);
   });
