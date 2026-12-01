@@ -1,5 +1,6 @@
 'use client';
 
+import { liveOnly } from '@/lib/camera/rule-modes';
 import { useCamera } from '../../camera/state';
 import { BigStat } from '../../figures';
 import { Chip, Foot, PageHead, Panel, segBtn, segWrap } from '../../ui';
@@ -26,7 +27,9 @@ export function CameraHeaderTools() {
 
 /** The three review stats, shown on the right of the page header. */
 export function CameraHeaderStats() {
-  const { events, videos } = useCamera();
+  const { events: all, videos } = useCamera();
+  // Shadow-mode rules (FR-C4) are not counted.
+  const events = liveOnly(all);
   const open = events.filter((e) => e.review === 'needs_review').length;
   const entries = events.filter((e) => e.type === 'restricted_zone_entry' && e.review !== 'false_alarm').length;
   const analysed = videos.filter((v) => v.status === 'completed').length;

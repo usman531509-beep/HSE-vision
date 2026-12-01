@@ -9,6 +9,7 @@ import { useCamera } from '../../camera/state';
 import { Card, Chip, cx, Filters, KV, meta, rowBase, rowBtn } from '../../ui';
 import { EventEvidence } from '@/components/camera/event-evidence';
 import { ReviewActions } from '@/components/camera/review-actions';
+import { ShadowChip } from '@/components/camera/shadow-chip';
 
 type Filter = 'all' | 'review' | 'sop' | EventType;
 const FILTERS: [Filter, string][] = [
@@ -73,7 +74,10 @@ function Body({ video, total, shown, eventId, onPick }: { video: Video | null; t
               <b className="block truncate text-[13.5px] font-medium">{EVENT[e.type].label}</b>
               <span className={cx(meta, 'block truncate')}>{e.description} · {e.confidence.toFixed(2)}{e.repeats > 1 ? ` · seen ${e.repeats}×` : ''}</span>
             </span>
-            <Chip tone={REVIEW[e.review].tone}>{REVIEW[e.review].label}</Chip>
+            <span className="flex items-center gap-3">
+              {e.shadow ? <ShadowChip /> : null}
+              <Chip tone={REVIEW[e.review].tone}>{REVIEW[e.review].label}</Chip>
+            </span>
           </button>
           {e.id === eventId ? <Detail event={e} video={video} /> : null}
         </li>

@@ -19,11 +19,14 @@ export const SEVERITY_OF: Record<EventType, Severity> = {
   possible_missing_ppe: 'medium',
 };
 
-/** Only these still need someone; the timer runs only for them. */
+/** Only these still need a decision. */
 export const isOpen = (e: CameraEvent) => e.review === 'needs_review';
+/** Open and live: the response timer runs and lateness counts only for these. Shadow events (FR-C4) still get
+    reviewed, but nobody has to answer them in time. */
+export const needsResponse = (e: CameraEvent) => isOpen(e) && !e.shadow;
 
 /** When the event happened, in epoch ms: its video's start plus its time in the video. */
-export function raisedAt(e: CameraEvent, video: Video | undefined): number {
+export function raisedAt(e: Pick<CameraEvent, 't'>, video: Video | undefined): number {
   const start = video?.startedAt ? Date.parse(video.startedAt) : NaN;
   return (Number.isNaN(start) ? Date.now() : start) + e.t * 1000;
 }
@@ -35,12 +38,15 @@ export const dueAt = (e: CameraEvent, video: Video | undefined) => raisedAt(e, v
 export const priority = (e: CameraEvent) =>
   Math.round(SEVERITY[SEVERITY_OF[e.type]].weight * e.confidence * Math.min(2, 1 + 0.25 * (e.repeats - 1)) * 100) / 100;
 
-/** Queue order: open events first, the least time left first, then the highest priority; decided ones after, newest first. */
+/** Queue order: open live events first, the least time left first, then the highest priority; open shadow events
+    next, by priority; decided ones after, newest first. */
 export function queueOrder(events: CameraEvent[], videoOf: (id: string) => Video | undefined): CameraEvent[] {
   const due = new Map(events.map((e) => [e.id, dueAt(e, videoOf(e.videoId))]));
+  const rank = (e: CameraEvent) => (needsResponse(e) ? 0 : isOpen(e) ? 1 : 2);
   return [...events].sort((a, b) => {
-    if (isOpen(a) !== isOpen(b)) return isOpen(a) ? -1 : 1;
-    if (isOpen(a)) return (due.get(a.id)! - due.get(b.id)!) || priority(b) - priority(a);
+    if (rank(a) !== rank(b)) return rank(a) - rank(b);
+    if (rank(a) === 0) return (due.get(a.id)! - due.get(b.id)!) || priority(b) - priority(a);
+    if (rank(a) === 1) return priority(b) - priority(a) || due.get(a.id)! - due.get(b.id)!;
     return (b.decidedAt ?? '').localeCompare(a.decidedAt ?? '') || due.get(b.id)! - due.get(a.id)!;
   });
 }

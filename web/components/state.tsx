@@ -11,9 +11,6 @@ export interface HseState {
   zone: string;
   evFilter: string;
   cam: string;
-  incFilter: string;
-  inc: string;
-  approved: Record<string, boolean>;
   permitDecisions: Record<string, 'yes' | 'no'>;
   answers: Record<number, 'pass' | 'fail' | 'na'>;
   owner: string;
@@ -34,7 +31,6 @@ export interface HseState {
 const initial: HseState = {
   range: 'shift', zone: 'Press 3', evFilter: 'All',
   cam: 'CAM 03',
-  incFilter: 'All', inc: 'INC-0412', approved: {},
   permitDecisions: {},
   answers: { 0: 'pass', 1: 'pass', 2: 'fail', 3: 'pass' },
   owner: 'Everyone', stage: {},

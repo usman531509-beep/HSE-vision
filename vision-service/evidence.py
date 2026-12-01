@@ -2,7 +2,8 @@
 
 Cut from the video already stored for the upload or live clip, so it is at most the length of that video: a live
 clip is 30 s, so an event clip is always 10 to 20 s even when the event is near the clip's start or end.
-Writes <video dir>/events/<name>.mp4 and .jpg; existing files are left alone, so asking twice is cheap.
+Writes <video dir>/events/<name>.mp4, .jpg (boxed, for people) and .raw.jpg (the same frame unmarked, for training
+data, FR-D5); existing files are left alone, so asking twice is cheap.
 """
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ PRE_S, POST_S = 10.0, 10.0
 BOX_BGR = (90, 106, 255)   # the web app's "act" overlay colour (#ff6a5a)
 
 
-def _key_frame(video: Path, t: float, box: list[int] | None, label: str, out: Path) -> None:
+def _key_frame(video: Path, t: float, box: list[int] | None, label: str, out: Path, raw: Path) -> None:
     cap = cv2.VideoCapture(str(video))
     try:
         cap.set(cv2.CAP_PROP_POS_MSEC, t * 1000)
@@ -29,6 +30,11 @@ def _key_frame(video: Path, t: float, box: list[int] | None, label: str, out: Pa
         cap.release()
     if not ok:
         raise RuntimeError(f"no frame at {t:.2f} s")
+    # The unmarked frame first: a drawn box would teach a model to look for red rectangles.
+    if not raw.is_file():
+        cv2.imwrite(str(raw), frame, [cv2.IMWRITE_JPEG_QUALITY, 95])
+    if out.is_file():
+        return
     if box:
         x, y, w, h = box
         cv2.rectangle(frame, (x, y), (x + w, y + h), BOX_BGR, 3)
@@ -46,11 +52,11 @@ def make(video_dir: Path, items: list[dict]) -> None:
     out_dir = video_dir / "events"
     out_dir.mkdir(exist_ok=True)
     for item in items:
-        clip, frame = out_dir / f"{item['name']}.mp4", out_dir / f"{item['name']}.jpg"
+        clip, frame, raw = (out_dir / f"{item['name']}{ext}" for ext in (".mp4", ".jpg", ".raw.jpg"))
         t = min(max(0.0, float(item["t"])), seconds)
         try:
-            if not frame.is_file():
-                _key_frame(video, t, item.get("box"), item.get("label", ""), frame)
+            if not frame.is_file() or not raw.is_file():
+                _key_frame(video, t, item.get("box"), item.get("label", ""), frame, raw)
             if not clip.is_file():
                 start, end = max(0.0, t - PRE_S), min(seconds, t + POST_S)
                 tmp = clip.with_suffix(".part.mp4")

@@ -8,6 +8,7 @@ import { BigStat } from '../../../figures';
 import { btn, Card, Chip, Foot, Icon, link, PageHead, Panel, Table } from '../../../ui';
 import { UploadButton } from '../upload-button';
 import { CameraForm } from './camera-form';
+import { RulesCard } from './rules-card';
 import { VideosCard } from './videos-card';
 import { ZoneEditor } from './zone-editor';
 
@@ -44,6 +45,7 @@ export function CameraSetupView() {
         </div>
         <VideosCard />
         <CamerasCard />
+        <RulesCard />
         <Foot left="Changes are saved in the camera database on this server." right="Areas are drawn on the camera picture, not on a site map." />
       </Panel>
     </>

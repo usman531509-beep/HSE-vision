@@ -125,11 +125,11 @@ export const GUIDES: Guide[] = [
     tips: ['Filed reports move to Incidents.'],
   },
   {
-    id: 'incidents', title: 'Incidents & near-misses', href: '/incidents',
-    summary: 'Every incident from first report to a filed investigation.',
+    id: 'incidents', title: 'Incidents', href: '/incidents',
+    summary: 'HSE incidents filed from camera events: accepting or escalating an event in Triage files one.',
     tasks: [
-      { title: 'Review an investigation', steps: ['Pick an incident from This month.', 'Read the likely causes and the standard clauses involved.', 'Check the drafted report.'] },
-      { title: 'Approve and file', steps: ['Read the draft and correct anything that is wrong.', 'Select Approve and file. Nothing is filed until a person approves it.'] },
+      { title: 'Follow up an incident', steps: ['Pick an incident from the list.', 'Check the key frame, or open the event clip or the event in Triage.', 'Set its status to Investigating, then Closed when done.'] },
+      { title: 'Undo a mistake', steps: ['Undo the decision on the event in Triage.', 'An incident still Open is removed. Once someone has started on it, it is kept and marked "decision undone".'] },
     ],
   },
   {

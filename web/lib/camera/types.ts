@@ -1,5 +1,6 @@
 /* Camera module data shapes. They follow HSE_Camera_Module_Docs/04_API_AND_DATA_STRUCTURE.md,
    so the demo source can later be swapped for the FastAPI responses without touching the screens. */
+import type { Severity } from './triage';
 
 export type Gear = 'helmet' | 'vest' | 'gloves' | 'hairnet' | 'mask';
 /** Petrol-station SOP rules the vision service checks; a broken rule becomes an event of that type.
@@ -21,6 +22,31 @@ export interface ReviewRecord {
   mergedInto?: string;
   /** When the decision was made (ISO); stops the response timer. */
   decidedAt?: string;
+}
+/** FR-C4: a use case is `live` (default; its events are timed and can become incidents) or in `shadow` mode (events are
+    recorded and reviewed, so the rule's precision can be measured, but nobody is alerted and nothing is counted). */
+export type RuleMode = 'live' | 'shadow';
+
+/** An HSE incident, filed when a reviewer accepts or escalates a live event (FR-D6). */
+export type IncidentStatus = 'open' | 'investigating' | 'closed';
+export interface Incident {
+  id: number;
+  /** The camera event it was filed from; one incident per event. */
+  eventId: string;
+  videoId: string;
+  cameraId: string;
+  area: string;
+  type: EventType;
+  severity: Severity;
+  title: string;
+  description: string;
+  status: IncidentStatus;
+  /** When the event happened (ISO). */
+  occurredAt: string;
+  createdAt: string;
+  updatedAt: string;
+  /** Set when the decision was undone after someone had started on the incident, so it was kept (ISO). */
+  decisionUndoneAt?: string;
 }
 export type Processing = 'uploaded' | 'processing' | 'completed' | 'failed';
 
@@ -121,10 +147,12 @@ export interface CameraEvent {
   reason?: string;
   mergedInto?: string;
   decidedAt?: string;
+  /** Its rule (the detected type) is in shadow mode (FR-C4): no timer, no incident, not in totals. */
+  shadow?: boolean;
 }
 
 /** An event as the server stores it; the review decision is kept separately so re-running the rules keeps it. */
-export type DetectedEvent = Omit<CameraEvent, 'review' | 'detectedType' | 'reason' | 'mergedInto' | 'decidedAt'>;
+export type DetectedEvent = Omit<CameraEvent, 'review' | 'detectedType' | 'reason' | 'mergedInto' | 'decidedAt' | 'shadow'>;
 /** An event straight from the rules, before repeats are merged. */
 export type RawEvent = Omit<DetectedEvent, 'repeats'>;
 

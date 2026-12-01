@@ -109,10 +109,9 @@ export const machines: [string, string, string, string, string, string][] = [
   ['Compressor', 'Utilities', 'Running', '74 kW', '48 °C', 'Leak on header'],
 ];
 
-/* ---------- Incidents ---------- */
-export const incidentKpis: Kpi[] = [['Open incidents', '2', '', '1 high severity'], ['Near-misses this month', '14', '', 'Reported early, before harm'], ['Average time to close', '2.4', 'days', 'Paperwork drafted by agents'], ['Lost-time injuries', '0', '', 'This month']];
-export const incidentStages = ['Report', 'Investigate', 'Comply', 'Document'];
-export const incidentStageText: Record<number, string> = { 1: 'Reported', 2: 'Investigating', 3: 'Mapping to standards', 4: 'Closed' };
+/* ---------- Incidents ----------
+   Sample investigations, used by the root-cause reasoning (lib/reasoning/rca). The Incidents page shows the real
+   incidents filed from camera events instead (FR-D6). */
 export const incidents: Incident[] = [
   { id: 'INC-0412', date: '25 Nov', time: '18:42', type: 'Incident', sev: 'High', zone: 'Press 3', stage: 2, title: 'Hand entered Press 3 while live',
     what: 'An operator reached past the guard to clear a jammed part. The camera saw the hand in the danger zone and the machine was stopped in 0.6 s. No injury.',
