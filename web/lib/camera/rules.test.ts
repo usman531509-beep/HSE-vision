@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { CHECK_FPS } from './constants';
 import { buildEvents } from './rules';
 import type { Camera, TrackBox, Video, Zone } from './types';
 
-const camera: Camera = { id: 'CAM 1', name: 'Bay 1', area: 'Store', requiredGear: [], confirmFrames: 12, streamUrl: '', siteRisk: 'normal', checkFps: CHECK_FPS.default };
+const camera: Camera = { id: 'CAM 1', name: 'Bay 1', area: 'Store', requiredGear: [], confirmFrames: 12, siteRisk: 'normal' };
 // A square area on the floor at 0..100; person-7 stands with feet at (50, 50) for three samples.
 const square = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];
 const zone: Zone = { id: 'z-store', cameraId: camera.id, name: 'My store', kind: 'restricted', points: square };

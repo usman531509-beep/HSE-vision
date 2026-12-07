@@ -3,9 +3,7 @@
 import { useState, type ReactNode } from 'react';
 import { floorStats } from '@/lib/data';
 import { cx, PageHead, Panel, segBtn, segWrap } from '../ui';
-import { useCamera } from '../camera/state';
 import { CameraBody, CameraHeaderStats, CameraHeaderTools } from './camera';
-import { LiveFeedsCard } from './camera/live-feeds';
 import { SampleFloor } from './camera/sample-floor';
 
 const TABS = [['live', 'Live'], ['recorded', 'Recorded analysis']] as const;
@@ -26,9 +24,6 @@ function TabBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
 
 export function CamerasView() {
   const [tab, setTab] = useState<Tab>('live');
-  const { selectCamera, cameras } = useCamera();
-  const connected = cameras.filter((c) => c.streamUrl).length;
-  const openRecorded = (cameraId: string) => { selectCamera(cameraId); setTab('recorded'); };
   const live = tab === 'live';
 
   const tools: ReactNode = (
@@ -38,7 +33,6 @@ export function CamerasView() {
       <div className="flex min-h-11 items-center">
         {live ? (
           <div className="flex flex-wrap gap-[18px] text-[13px] text-muted">
-            {connected ? <span><b className="mr-1 font-semibold text-ink tabular-nums">{connected}</b>{connected === 1 ? 'camera' : 'cameras'} connected</span> : null}
             {floorStats.map((f) => <span key={f[1]}><b className="mr-1 font-semibold text-ink tabular-nums">{f[0]}</b>{f[1]}</span>)}
           </div>
         ) : (
@@ -60,11 +54,7 @@ export function CamerasView() {
       />
       <div key={tab} className="motion-safe:animate-tab-in">
         {live ? (
-          <Panel>
-            {/* Real cameras only once one is connected; the sample floor always shows, so the online preview has a full page. */}
-            {connected ? <LiveFeedsCard onOpen={openRecorded} /> : null}
-            <SampleFloor />
-          </Panel>
+<Panel><SampleFloor /></Panel>
         ) : <CameraBody />}
       </div>
     </>

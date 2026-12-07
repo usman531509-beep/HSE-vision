@@ -3,7 +3,7 @@
    one place, packs.ts. Types only, so the dependency stays pack → core. */
 import type { Tone } from '../data';
 import type { Severity } from './triage';
-import type { Camera, EventType, LiveStatus, RawEvent, Video, Zone } from './types';
+import type { Camera, EventType, RawEvent, Video, Zone } from './types';
 
 /** How the app shows and ranks one event type. */
 export interface EventDef {
@@ -51,6 +51,4 @@ export interface CameraPack<E extends string = string, Z extends string = string
   zoneContext?(event: RawEvent, video: Video, zones: Zone[]): string | undefined;
   /** "no X was broken": what the pack checked, for a video without events; undefined when it checked nothing. */
   nothingFound?(video: Video): string | undefined;
-  /** This pack's part of the live status, from the vision service's status body. */
-  liveStatus?(raw: Record<string, unknown>): Partial<LiveStatus>;
 }

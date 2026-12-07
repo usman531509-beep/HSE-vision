@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { DEMO } from '../camera/demo';
-import { CHECK_FPS, EVENT_MERGE_WINDOW_S } from '../camera/constants';
+import { EVENT_MERGE_WINDOW_S } from '../camera/constants';
 import { mergeRepeats, type Occurrence } from '../camera/merge';
 import { buildEvents } from '../camera/rules';
 import type { Box, Camera, DetectedEvent, EventType, Gear, GearCheck, ObjectTracks, Point, Processing, Review, ReviewRecord, SiteRisk, Tracks, Video, Zone, ZoneKind } from '../camera/types';
@@ -18,8 +18,7 @@ const SCHEMA = `
 CREATE TABLE IF NOT EXISTS cameras (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, area TEXT NOT NULL DEFAULT '',
   required_gear TEXT NOT NULL DEFAULT '[]', confirm_frames INTEGER NOT NULL, sort INTEGER NOT NULL,
-  stream_url TEXT NOT NULL DEFAULT '', site_risk TEXT NOT NULL DEFAULT 'normal',
-  check_fps INTEGER NOT NULL DEFAULT ${CHECK_FPS.default}
+  site_risk TEXT NOT NULL DEFAULT 'normal'
 );
 CREATE TABLE IF NOT EXISTS zones (
   id TEXT PRIMARY KEY, camera_id TEXT NOT NULL REFERENCES cameras(id), name TEXT NOT NULL, points TEXT NOT NULL,
@@ -93,8 +92,8 @@ function upgrade(conn: DatabaseSync): void {
       conn.exec('ALTER TABLE videos ADD COLUMN gear TEXT');
       for (const v of DEMO.videos) conn.prepare('UPDATE videos SET gear = ? WHERE id = ?').run(JSON.stringify(v.gear), v.id);
     }
-    if (!has('cameras', 'stream_url')) conn.exec("ALTER TABLE cameras ADD COLUMN stream_url TEXT NOT NULL DEFAULT ''");
-    if (!has('cameras', 'check_fps')) conn.exec(`ALTER TABLE cameras ADD COLUMN check_fps INTEGER NOT NULL DEFAULT ${CHECK_FPS.default}`);
+    // Live camera streams were taken out: forget saved addresses, which can hold DVR passwords.
+    if (has('cameras', 'stream_url')) conn.exec("UPDATE cameras SET stream_url = '' WHERE stream_url <> ''");
     if (!has('videos', 'objects')) conn.exec('ALTER TABLE videos ADD COLUMN objects TEXT');
     if (!has('events', 'box')) conn.exec('ALTER TABLE events ADD COLUMN box TEXT');
     if (!has('events', 'repeats')) conn.exec('ALTER TABLE events ADD COLUMN repeats INTEGER NOT NULL DEFAULT 1');
@@ -137,9 +136,8 @@ export const str = (v: Row[string]) => (v === null ? undefined : String(v));
 
 const toCamera = (r: Row): Camera => ({
   id: String(r.id), name: String(r.name), area: String(r.area),
-  requiredGear: JSON.parse(String(r.required_gear)) as Gear[], confirmFrames: Number(r.confirm_frames), streamUrl: String(r.stream_url ?? ''),
+  requiredGear: JSON.parse(String(r.required_gear)) as Gear[], confirmFrames: Number(r.confirm_frames),
   siteRisk: String(r.site_risk ?? 'normal') as SiteRisk,
-  checkFps: Number(r.check_fps ?? CHECK_FPS.default),
 });
 const toZone = (r: Row): Zone => ({
   id: String(r.id), cameraId: String(r.camera_id), name: String(r.name), kind: String(r.kind ?? 'restricted') as ZoneKind,
@@ -255,14 +253,14 @@ export function createCamera(): Camera {
   let n = 20;
   while (ids.has(`CAM ${n}`)) n++;
   const { sort } = conn.prepare('SELECT COALESCE(MAX(sort), -1) + 1 AS sort FROM cameras').get() as { sort: number };
-  const cam: Camera = { id: `CAM ${n}`, name: `New camera ${ids.size + 1}`, area: '', requiredGear: [], confirmFrames: 12, streamUrl: '', siteRisk: 'normal', checkFps: CHECK_FPS.default };
+  const cam: Camera = { id: `CAM ${n}`, name: `New camera ${ids.size + 1}`, area: '', requiredGear: [], confirmFrames: 12, siteRisk: 'normal' };
   insertCamera(conn, cam, sort);
   return cam;
 }
 
 function insertCamera(conn: DatabaseSync, c: Camera, sort: number): void {
-  conn.prepare('INSERT INTO cameras (id, name, area, required_gear, confirm_frames, sort, stream_url, site_risk, check_fps) VALUES (?,?,?,?,?,?,?,?,?)')
-    .run(c.id, c.name, c.area, JSON.stringify(c.requiredGear), c.confirmFrames, sort, c.streamUrl, c.siteRisk, c.checkFps);
+  conn.prepare('INSERT INTO cameras (id, name, area, required_gear, confirm_frames, sort, site_risk) VALUES (?,?,?,?,?,?,?)')
+    .run(c.id, c.name, c.area, JSON.stringify(c.requiredGear), c.confirmFrames, sort, c.siteRisk);
 }
 
 function insertZone(conn: DatabaseSync, z: Zone): void {
@@ -270,8 +268,8 @@ function insertZone(conn: DatabaseSync, z: Zone): void {
 }
 
 export function updateCamera(c: Camera): Camera | undefined {
-  const res = db().prepare('UPDATE cameras SET name = ?, area = ?, required_gear = ?, confirm_frames = ?, stream_url = ?, site_risk = ?, check_fps = ? WHERE id = ?')
-    .run(c.name, c.area, JSON.stringify(c.requiredGear), c.confirmFrames, c.streamUrl, c.siteRisk, c.checkFps, c.id);
+  const res = db().prepare('UPDATE cameras SET name = ?, area = ?, required_gear = ?, confirm_frames = ?, site_risk = ? WHERE id = ?')
+    .run(c.name, c.area, JSON.stringify(c.requiredGear), c.confirmFrames, c.siteRisk, c.id);
   if (!res.changes) return undefined;
   refreshEvents(db(), { cameraId: c.id });
   return c;

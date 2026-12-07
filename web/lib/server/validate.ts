@@ -1,8 +1,7 @@
 /* Checks request bodies before they reach the database. Each parser returns the clean value or an error message. */
-import { CHECK_FPS, CONFIRM_OPTIONS, STREAM, ZONE_LIMITS } from '../camera/constants';
+import { CONFIRM_OPTIONS, ZONE_LIMITS } from '../camera/constants';
 import { FRAME } from '../camera/geometry';
 import { GEARS, isEventType, REJECT_REASONS, REVIEWS, ZONE_KINDS } from '../camera/labels';
-import { parseStreamSource, sourceProblem } from '../camera/stream';
 import { INCIDENT_STATUSES } from '../camera/incidents';
 import { RULE_MODES } from '../camera/rule-modes';
 import { TRAINING_FILTERS, type TrainingFilter } from '../camera/training';
@@ -23,35 +22,11 @@ export function parseCamera(id: string, body: unknown): Parsed<Camera> {
   if (!gear || !gear.every((g): g is Gear => GEARS.includes(g as Gear))) return fail(`Gear must be a list of: ${GEARS.join(', ')}.`);
   const confirmFrames = Number(body.confirmFrames);
   if (!CONFIRM_OPTIONS.some(([f]) => f === confirmFrames)) return fail('Unsupported confirmation time.');
-  const stream = parseStreamUrl(body.streamUrl ?? '');
-  if (!stream.ok) return stream;
   const siteRisk = (body.siteRisk ?? 'normal') as SiteRisk;
   if (!SITE_RISKS.includes(siteRisk)) return fail(`Site risk must be one of: ${SITE_RISKS.join(', ')}.`);
-  const checkFps = parseCheckFps(body.checkFps);
-  if (!checkFps.ok) return checkFps;
-  return { ok: true, value: { id, name, area, requiredGear: [...new Set(gear)], confirmFrames, streamUrl: stream.value, checkFps: checkFps.value, siteRisk } };
+  return { ok: true, value: { id, name, area, requiredGear: [...new Set(gear)], confirmFrames, siteRisk } };
 }
 
-/** Frames a second checked on the live stream (FR-A2): a whole number in the CHECK_FPS range; left out, the default. */
-export function parseCheckFps(raw: unknown): Parsed<number> {
-  if (raw === undefined || raw === null) return { ok: true, value: CHECK_FPS.default };
-  const fps = typeof raw === 'number' ? raw : NaN;
-  return Number.isInteger(fps) && fps >= CHECK_FPS.min && fps <= CHECK_FPS.max
-    ? { ok: true, value: fps }
-    : fail(`Check rate must be a whole number of frames a second from ${CHECK_FPS.min} to ${CHECK_FPS.max}.`);
-}
-
-/** A live stream address, or empty for "not connected". */
-export function parseStreamUrl(raw: unknown): Parsed<string> {
-  const url = typeof raw === 'string' ? raw.trim() : '';
-  if (!url) return { ok: true, value: '' };
-  if (url.length > STREAM.maxLength || !STREAM.pattern.test(url)) return fail(STREAM.problem);
-  // Only the two supported sources; anything else (a typed address, a webcam) is refused.
-  const source = parseStreamSource(url);
-  if (source.kind === 'none') return fail(STREAM.problem);
-  const missing = sourceProblem(source);
-  return missing ? fail(missing) : { ok: true, value: url };
-}
 
 export function parseZoneName(body: unknown): Parsed<string> {
   const name = isObject(body) && typeof body.name === 'string' ? body.name.trim() : '';

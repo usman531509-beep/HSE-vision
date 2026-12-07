@@ -32,16 +32,4 @@ export const EVENT_MERGE_WINDOW_S = 300;
 /** Limits on a drawn restricted area. */
 export const ZONE_LIMITS = { minPoints: 3, maxPoints: 40, maxName: 60 } as const;
 
-/** Live camera stream addresses: RTSP only (a DVR/NVR channel, or OBS through MediaMTX; see lib/camera/stream.ts).
-    Keep in step with URL_PATTERN in vision-service/live.py. */
-export const STREAM = {
-  pattern: /^rtsp:\/\/\S+$/,
-  maxLength: 500,
-  problem: 'Connect a DVR/NVR channel or OBS.',
-  /** How often the Live view checks each camera's status. */
-  pollMs: 3000,
-} as const;
 
-/** FR-A2: frames a second the models check on a camera's live stream. Higher finds things sooner but costs more CPU.
-    The default matches LIVE_FPS in vision-service/live.py. */
-export const CHECK_FPS = { min: 1, max: 5, default: 3 } as const;
