@@ -59,6 +59,7 @@ export const waste: Kpi[] = [['Pellets spilled', '6.4', 'kg', '3 spills, all cle
 export const audit: [string, number, string][] = [['ISO 45001 · worker safety', 92, 'Press 3 risk assessment update'], ['ISO 14001 · environment', 86, 'October waste register sign-off']];
 
 /* ---------- Live floor ---------- */
+export const floorStats: [string, string][] = [['17', 'of 18 cameras online'], ['64', 'sensors reporting'], ['23', 'people on the floor']];
 /* Footage: free Unsplash photos (Unsplash License) standing in for camera feeds.
    Box positions are % of the 16:9 view, placed on the people and machines in each photo. */
 export const cams: Cam[] = [
@@ -98,6 +99,7 @@ export const sensors: { label: string; value: string; unit: string; state: strin
   { label: 'Vibration, Press 2', value: '4.1', unit: 'mm/s', state: 'Watch', sev: 'Medium', where: 'Bearing wear likely · trend up', v: [2.8, 2.9, 3.0, 3.1, 3.3, 3.4, 3.5, 3.7, 3.8, 3.9, 4.0, 4.1] },
   { label: 'Lockout switches', value: '3', unit: 'of 3', state: 'Engaged', sev: 'Low', where: 'Molder 2, Compressor, Chiller', v: [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3] },
 ];
+export const machineState: Record<string, Sev> = { Running: 'Low', Stopped: 'High', 'Locked out': 'Off', Idle: 'Medium' };
 export const machines: [string, string, string, string, string, string][] = [
   ['Press 1', 'Press hall', 'Running', '38 kW', '61 °C', 'Guard closed'],
   ['Press 2', 'Press hall', 'Running', '41 kW', '66 °C', 'Guard closed'],
