@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { PageHead } from '../ui';
+import { cx, PageHead, segBtn, segWrap } from '../ui';
 import { useCamera } from '../camera/state';
 import { CameraBody, CameraHeaderStats, CameraHeaderTools } from './camera';
 import { LiveFeedsCard } from './camera/live-feeds';
@@ -11,16 +11,10 @@ type Tab = (typeof TABS)[number][0];
 
 function TabBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
   return (
-    <div className="inline-flex gap-0.5 rounded-[8px] bg-paper p-1 ring-1 ring-line" role="tablist" aria-label="Cameras view">
+    // self-start: inside the stretching column the bar would otherwise grow as wide as the row below it.
+    <div className={cx(segWrap, 'self-start')} role="tablist" aria-label="Cameras view">
       {TABS.map(([key, label]) => (
-        <button
-          key={key}
-          type="button"
-          role="tab"
-          aria-selected={tab === key}
-          onClick={() => setTab(key)}
-          className="h-9 whitespace-nowrap rounded-[7px] px-4 text-[13px] font-medium text-ink-2 hover:bg-sunk aria-selected:bg-ink aria-selected:text-paper"
-        >
+        <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={segBtn}>
           {label}
         </button>
       ))}
@@ -38,13 +32,16 @@ export function CamerasView() {
   const tools: ReactNode = (
     <div className="flex flex-col gap-3">
       <TabBar tab={tab} setTab={setTab} />
-      {live ? (
-        <p className="text-[13px] text-muted">
-          <b className="mr-1 font-semibold text-ink tabular-nums">{connected}</b>{connected === 1 ? 'camera' : 'cameras'} connected
-        </p>
-      ) : (
-        <CameraHeaderTools />
-      )}
+      {/* Same height on both tabs (the camera picker is the taller one), so the content below starts at the same place. */}
+      <div className="flex min-h-11 items-center">
+        {live ? (
+          <p className="text-[13px] text-muted">
+            <b className="mr-1 font-semibold text-ink tabular-nums">{connected}</b>{connected === 1 ? 'camera' : 'cameras'} connected
+          </p>
+        ) : (
+          <CameraHeaderTools />
+        )}
+      </div>
     </div>
   );
 
@@ -58,7 +55,9 @@ export function CamerasView() {
         tools={tools}
         aside={live ? undefined : <CameraHeaderStats />}
       />
-      {live ? <LiveFeedsCard onOpen={openRecorded} /> : <CameraBody />}
+      <div key={tab} className="motion-safe:animate-tab-in">
+        {live ? <LiveFeedsCard onOpen={openRecorded} /> : <CameraBody />}
+      </div>
     </>
   );
 }
