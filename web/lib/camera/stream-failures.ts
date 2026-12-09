@@ -8,9 +8,10 @@ export const isStreamFailure = (v: unknown): v is StreamFailure => STREAM_FAILUR
 
 export function failureText(reason: StreamFailure, s: StreamSource): string {
   if (s.kind === 'obs') {
-    return reason === 'not_found'
-      ? 'MediaMTX is running, but OBS is not streaming to it yet. In OBS, press Start Streaming, check the stream key matches, then try again.'
-      : `MediaMTX is not running on the analysis computer, so OBS has nowhere to send. Start MediaMTX, point OBS at ${OBS.pushServer}, then try again.`;
+    if (reason === 'not_found') return 'MediaMTX is running, but OBS is not streaming to it yet. In OBS, press Start Streaming, check the stream key matches, then try again.';
+    if (reason === 'refused' || reason === 'unreachable') return `MediaMTX is not running on the analysis computer, so OBS has nowhere to send. Start MediaMTX, point OBS at ${OBS.pushServer}, then try again.`;
+    if (reason === 'auth' || reason === 'forbidden') return 'MediaMTX asks for a login to watch this stream. Let the analysis computer read without a password in its settings (mediamtx.yml), then try again.';
+    return 'MediaMTX answered, but no picture came from OBS. Check OBS shows the camera in its preview and is streaming, then try again.';
   }
   const host = streamHost(s) || 'that address';
   const recorder = s.kind === 'dvr';
