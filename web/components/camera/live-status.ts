@@ -17,7 +17,7 @@ export const LIVE_STATE: Record<LiveStatus['state'], { label: string; tone: Tone
 };
 
 const UNREACHABLE = (error: string): LiveStatus => ({
-  state: 'error', error, people: 0, objects: {}, checkFps: 0, fps: 0, clipsSent: 0, lastClipAt: null, clipsWaiting: 0, downSince: null, outagesLastDay: 0,
+  state: 'error', error, people: 0, objects: {}, checkFps: 0, fps: 0, clipsSent: 0, lastClipAt: null, clipsWaiting: 0, downSince: null, outagesLastDay: 0, gear: [],
 });
 
 /** Polls one camera's live status every STREAM.pollMs; calls onClip when the service has sent a new clip. */

@@ -78,6 +78,8 @@ export interface Camera {
   siteRisk: SiteRisk;
   /** Frames a second the models check on the live stream (CHECK_FPS range, FR-A2). */
   checkFps: number;
+  /** Live analysis switched on. Off keeps the stream address and login, but the vision service stops watching. */
+  liveOn: boolean;
 }
 
 export interface Zone { id: string; cameraId: string; name: string; kind: ZoneKind; points: Point[] }
@@ -184,7 +186,11 @@ interface LiveFields {
   downSince: string | null;
   /** Ended outages in the last 24 hours. */
   outagesLastDay: number;
+  /** What the gear model has decided so far about each person in view (numbers as on the live picture). */
+  gear: LiveGear[];
 }
+
+export interface LiveGear { person: number; worn: Gear[]; missing: Gear[] }
 
 /** A camera, DVR or NVR that answered the ONVIF discovery probe (FR-A1). */
 export interface DiscoveredCamera {

@@ -138,15 +138,25 @@ def _box(view, x: int, y: int, w: int, h: int, label: str, color: tuple) -> None
     cv2.putText(view, label, (x + 3, y + 16) if y < 20 else (x, y - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1, cv2.LINE_AA)
 
 
-def _annotate(frame, boxes: list, objects: list, check: packs.Checker | None) -> bytes:
-    """The live-view picture: frame with person and object boxes and the pack's latest finds, as JPEG."""
+MISSING_COLOR = (60, 60, 230)  # BGR red: a person the gear model says is missing something
+
+
+def _person_label(tid: int, gear: dict[str, bool]) -> str:
+    missing = [f"no {g}" for g, seen in sorted(gear.items()) if not seen]
+    return f"person {tid}" + (f" - {', '.join(missing)}" if missing else "")
+
+
+def _annotate(frame, boxes: list, objects: list, check: packs.Checker | None, gear: dict[int, dict[str, bool]]) -> bytes:
+    """The live-view picture: frame with person and object boxes and the pack's latest finds, as JPEG. A person the
+    gear model has decided is missing something is boxed red and named with what is missing."""
     view = frame.copy()
     if check:
         check.draw(view)
     for tid, x, y, w, h, _, name in objects:
         _box(view, x, y, w, h, f"{name} {tid}", OBJECT_COLOR)
     for tid, x, y, w, h, _ in boxes:
-        _box(view, x, y, w, h, f"person {tid}", PERSON_COLOR)
+        worn = gear.get(tid, {})
+        _box(view, x, y, w, h, _person_label(tid, worn), MISSING_COLOR if False in worn.values() else PERSON_COLOR)
     return cv2.imencode(".jpg", view, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
 
 
@@ -265,6 +275,8 @@ class Status:
     down_since: str | None = None       # start of the outage going on now (outages.py), or None
     outages_last_day: int = 0
     pack: dict | None = None            # the pack's last check (Checker.snapshot), for the live view's side panel
+    # Gear verdicts so far for the people in view: [{"person": 3, "worn": ["vest"], "missing": ["helmet"]}]
+    gear: list[dict] | None = None
 
     def as_dict(self) -> dict:
         """The status as the web app reads it: the pack's snapshot under packs.KEY."""
@@ -290,6 +302,10 @@ class Stream:
         self._boxes: list = []                     # person boxes from the latest analysed frame
         self._objects: list = []                   # object boxes from the latest analysed frame
         self._check: packs.Checker | None = None   # the pack's checker; draws its latest finds on the live view
+        # Gear verdicts per tracker id: the current clip's, over the last clip's, so the picture does not go blank
+        # each time a new clip starts and has too few votes yet.
+        self._gear: dict[int, dict[str, bool]] = {}
+        self._gear_before: dict[int, dict[str, bool]] = {}
         self._stop = threading.Event()
         self._frame = None
         self._frame_at = 0.0
@@ -338,7 +354,7 @@ class Stream:
         return self._frame if self.status.state == "live" else None
 
     def view_jpeg(self, frame) -> bytes:
-        return _annotate(pipeline.letterbox(frame), self._boxes, self._objects, self._check)
+        return _annotate(pipeline.letterbox(frame), self._boxes, self._objects, self._check, self._gear)
 
     def _run_checks(self, check: packs.Checker, done: threading.Event) -> None:
         """The pack's checks on the newest frame, every check.interval_s (never more often than the camera's check
@@ -397,6 +413,7 @@ class Stream:
                 segment.add(frame, boxes, objects)
                 self._boxes, self._objects = boxes, objects
                 self.status.state, self.status.people, self.status.objects = "live", len(boxes), _count(objects)
+                self._update_gear(segment, boxes)
                 if self.outage.down_since:   # back after an outage: log it
                     self.outage.up()
                     self.status.down_since, self.status.outages_last_day = None, outages.count_last_day(self.cfg.camera_id)
@@ -405,6 +422,7 @@ class Stream:
                     with self._segment_lock:
                         finished, segment = segment, _Segment(Path(self.cfg.out_root), gear, check, gear_every)
                         self._segment = segment
+                    self._gear_before = self._gear
                     self._send(finished, sprite)
                 self._stop.wait(max(0.0, 1 / rate - (time.monotonic() - tick)))
         finally:
@@ -413,7 +431,19 @@ class Stream:
             with self._segment_lock:
                 self._segment = None
             self._boxes, self._objects, self._check = [], [], None
+            self._gear, self._gear_before, self.status.gear = {}, {}, None
             segment.discard()
+
+    def _update_gear(self, segment: _Segment, boxes: list) -> None:
+        if not segment.votes:
+            return
+        now = segment.votes.current()
+        self._gear = {tid: {**self._gear_before.get(tid, {}), **now.get(tid, {})} for tid in {*self._gear_before, *now}}
+        in_view = sorted({tid for tid, *_ in boxes} & self._gear.keys())
+        self.status.gear = [
+            {"person": tid, "worn": sorted(g for g, s in self._gear[tid].items() if s), "missing": sorted(g for g, s in self._gear[tid].items() if not s)}
+            for tid in in_view
+        ]
 
     def _send(self, segment: _Segment, sprite: pipeline.Sprite) -> None:
         """Finishes a clip and tells the web app to import it. A clip with nobody in it is dropped. If the app cannot

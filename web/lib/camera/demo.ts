@@ -17,11 +17,11 @@ import { GEARS } from './labels';
 import type { Camera, GearCheck, Gear, ObjectTracks, Tracks, Video, Zone } from './types';
 
 const cameras: Camera[] = [
-  { id: 'CAM 09', name: 'Dock 1 aisle', area: 'Dock 1 · storage', requiredGear: ['helmet'], confirmFrames: 12, streamUrl: '', siteRisk: 'normal', checkFps: CHECK_FPS.default },
-  { id: 'CAM 18', name: 'Assembly bench', area: 'Line 2 · assembly', requiredGear: ['gloves', 'mask'], confirmFrames: 12, streamUrl: '', siteRisk: 'normal', checkFps: CHECK_FPS.default },
-  { id: 'CAM 05', name: 'Stitching line', area: 'Zone 4 · stitching', requiredGear: ['hairnet'], confirmFrames: 12, streamUrl: '', siteRisk: 'normal', checkFps: CHECK_FPS.default },
-  { id: 'CAM 16', name: 'Compressor room', area: 'Utilities', requiredGear: ['helmet', 'gloves'], confirmFrames: 12, streamUrl: '', siteRisk: 'normal', checkFps: CHECK_FPS.default },
-  { id: 'CAM 21', name: 'Vehicle ramp', area: 'Loading yard', requiredGear: [], confirmFrames: 12, streamUrl: '', siteRisk: 'normal', checkFps: CHECK_FPS.default },
+  { id: 'CAM 09', name: 'Dock 1 aisle', area: 'Dock 1 · storage', requiredGear: ['helmet'], confirmFrames: 12, streamUrl: '', siteRisk: 'normal', checkFps: CHECK_FPS.default, liveOn: true },
+  { id: 'CAM 18', name: 'Assembly bench', area: 'Line 2 · assembly', requiredGear: ['gloves', 'mask'], confirmFrames: 12, streamUrl: '', siteRisk: 'normal', checkFps: CHECK_FPS.default, liveOn: true },
+  { id: 'CAM 05', name: 'Stitching line', area: 'Zone 4 · stitching', requiredGear: ['hairnet'], confirmFrames: 12, streamUrl: '', siteRisk: 'normal', checkFps: CHECK_FPS.default, liveOn: true },
+  { id: 'CAM 16', name: 'Compressor room', area: 'Utilities', requiredGear: ['helmet', 'gloves'], confirmFrames: 12, streamUrl: '', siteRisk: 'normal', checkFps: CHECK_FPS.default, liveOn: true },
+  { id: 'CAM 21', name: 'Vehicle ramp', area: 'Loading yard', requiredGear: [], confirmFrames: 12, streamUrl: '', siteRisk: 'normal', checkFps: CHECK_FPS.default, liveOn: true },
 ];
 
 const zones: Zone[] = [

@@ -71,6 +71,16 @@ def _owner(cx: float, cy: float, people: list) -> int | None:
     return best
 
 
+def _verdict(finds: list[tuple[bool, float]]) -> tuple[bool, float]:
+    """Worn or not, weighted by confidence so a few strong finds outvote many faint ones, and the winning side's mean
+    confidence."""
+    worn = [c for seen, c in finds if seen]
+    missing = [c for seen, c in finds if not seen]
+    seen = sum(worn) >= sum(missing)
+    side = worn if seen else missing
+    return seen, round(sum(side) / len(side), 2)
+
+
 class GearVotes:
     """Collects worn / not-worn finds per tracked person and gear item."""
 
@@ -96,10 +106,14 @@ class GearVotes:
         for (tid, gear), finds in self.votes.items():
             if tid not in renumber or len(finds) < MIN_VOTES:
                 continue
-            worn = [c for seen, c in finds if seen]
-            missing = [c for seen, c in finds if not seen]
-            # Weighted by confidence, so a few strong finds outvote many faint ones.
-            seen = sum(worn) >= sum(missing)
-            side = worn if seen else missing
-            out.append({"trackId": renumber[tid], "gear": gear, "seen": seen, "confidence": round(sum(side) / len(side), 2)})
+            seen, confidence = _verdict(finds)
+            out.append({"trackId": renumber[tid], "gear": gear, "seen": seen, "confidence": confidence})
         return sorted(out, key=lambda s: (s["trackId"], s["gear"]))
+
+    def current(self) -> dict[int, dict[str, bool]]:
+        """The verdicts so far, by tracker id, for the live picture: {3: {"helmet": False}}."""
+        out: dict[int, dict[str, bool]] = defaultdict(dict)
+        for (tid, gear), finds in self.votes.items():
+            if len(finds) >= MIN_VOTES:
+                out[tid][gear] = _verdict(finds)[0]
+        return dict(out)

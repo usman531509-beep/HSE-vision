@@ -49,7 +49,7 @@ describe('triage', () => {
   });
 
   it('counts only earlier accepted events of the same rule on the same camera within 30 days', () => {
-    const cameras: Camera[] = [{ id: 'C', name: 'c', area: '', requiredGear: [], confirmFrames: 12, streamUrl: '', siteRisk: 'high', checkFps: 3 }];
+    const cameras: Camera[] = [{ id: 'C', name: 'c', area: '', requiredGear: [], confirmFrames: 12, streamUrl: '', siteRisk: 'high', checkFps: 3, liveOn: true }];
     const days = (d: number) => d * 86_400;
     const now = ev({ id: 'now', t: days(40) });
     const events = [

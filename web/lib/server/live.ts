@@ -3,6 +3,7 @@
 import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { SPRITE } from '../camera/constants';
+import { parseLiveGear } from '../camera/live-gear';
 import { isStreamFailure, type StreamFailure } from '../camera/stream-failures';
 import type { Camera, GearCheck, LiveStatus, ObjectTracks, Outage, Tracks } from '../camera/types';
 import { assetUrl, uploadDir } from './analysis';
@@ -11,18 +12,19 @@ import { requestEvidence } from './evidence';
 import { packLiveStatus, packResults } from './pack-results';
 import { appUrl, service, SERVICE_DOWN, SERVICE_URL, serviceError } from './vision';
 
-const OFF: LiveStatus = { state: 'off', error: null, people: 0, objects: {}, checkFps: 0, fps: 0, clipsSent: 0, lastClipAt: null, clipsWaiting: 0, downSince: null, outagesLastDay: 0 };
+const OFF: LiveStatus = { state: 'off', error: null, people: 0, objects: {}, checkFps: 0, fps: 0, clipsSent: 0, lastClipAt: null, clipsWaiting: 0, downSince: null, outagesLastDay: 0, gear: [] };
 
 /** Clips the vision service writes are named like this; anything else is refused. */
 export const CLIP_ID = /^live-[0-9a-f]{8}$/;
 const streamPath = (cameraId: string) => `/streams/${encodeURIComponent(cameraId)}`;
 
-/** Starts (or restarts) live analysis for a camera with a stream address, or stops it when the address is empty.
+/** Starts (or restarts) live analysis for a camera with a stream address that is switched on, or stops it when the
+    address is empty or live analysis is switched off.
     Also called when only the check rate changed: the service then restarts the stream at the new rate.
     Returns a message when the service could not be told, so the caller can say why live view is not running. */
 export async function syncStream(camera: Camera, origin: string): Promise<string | null> {
   try {
-    const res = camera.streamUrl
+    const res = camera.streamUrl && camera.liveOn
       ? await service(streamPath(camera.id), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -71,11 +73,11 @@ export async function streamStatus(cameraId: string): Promise<LiveStatus> {
     const s = (await res.json()) as {
       state: LiveStatus['state']; error: string | null; people: number; objects?: LiveStatus['objects'] | null; check_fps?: number;
       fps: number; clips_sent: number; last_clip_at: string | null;
-      clips_waiting?: number; down_since?: string | null; outages_last_day?: number;
+      clips_waiting?: number; down_since?: string | null; outages_last_day?: number; gear?: unknown;
     } & Record<string, unknown>;
     return {
       state: s.state, error: s.error, people: s.people, objects: s.objects ?? {}, checkFps: s.check_fps ?? 0, fps: s.fps, clipsSent: s.clips_sent, lastClipAt: s.last_clip_at,
-      clipsWaiting: s.clips_waiting ?? 0, downSince: s.down_since ?? null, outagesLastDay: s.outages_last_day ?? 0, ...packLiveStatus(s),
+      clipsWaiting: s.clips_waiting ?? 0, downSince: s.down_since ?? null, outagesLastDay: s.outages_last_day ?? 0, gear: parseLiveGear(s.gear), ...packLiveStatus(s),
     };
   } catch {
     return { ...OFF, state: 'error', error: SERVICE_DOWN };

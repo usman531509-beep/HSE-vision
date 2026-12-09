@@ -14,7 +14,7 @@ async function load(flag: string | undefined) {
 
 afterEach(() => { vi.unstubAllEnvs(); });
 
-const camera: Camera = { id: 'CAM 1', name: 'Bay 1', area: '', requiredGear: [], confirmFrames: 12, streamUrl: '', siteRisk: 'normal', checkFps: 3 };
+const camera: Camera = { id: 'CAM 1', name: 'Bay 1', area: '', requiredGear: [], confirmFrames: 12, streamUrl: '', siteRisk: 'normal', checkFps: 3, liveOn: true };
 const video: Video = {
   id: 'live-0000abcd', cameraId: camera.id, fileName: 'clip.mp4', src: '', recordedAt: 'now', durationS: 30, fps: 25, status: 'completed',
   tracks: { fps: 3, w: 1280, h: 720, frames: [[0, []]] },

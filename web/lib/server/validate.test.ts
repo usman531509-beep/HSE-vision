@@ -42,4 +42,12 @@ describe('parseCamera', () => {
     expect(parsed.ok && parsed.value.checkFps).toBe(2);
     expect(parseCamera('CAM 1', { ...body, checkFps: 9 }).ok).toBe(false);
   });
+
+  it('carries live on/off, on when left out', () => {
+    const off = parseCamera('CAM 1', { ...body, liveOn: false });
+    expect(off.ok && off.value.liveOn).toBe(false);
+    const unset = parseCamera('CAM 1', body);
+    expect(unset.ok && unset.value.liveOn).toBe(true);
+    expect(parseCamera('CAM 1', { ...body, liveOn: 'no' }).ok).toBe(false);
+  });
 });

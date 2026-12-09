@@ -33,8 +33,10 @@ describe('camera database upgrade', () => {
     expect(zones.filter((z) => z.cameraId === 'CAM 1')).toEqual([expect.objectContaining({ id: 'z-old', kind: 'restricted' })]);
     expect(cameras[0].siteRisk).toBe('normal');
     expect(cameras[0].checkFps).toBe(3);
+    expect(cameras[0].liveOn).toBe(true);   // cameras from before the switch existed stay on
     // New values are stored and read back.
-    db.updateCamera({ ...cameras[0], siteRisk: 'high' });
+    db.updateCamera({ ...cameras[0], siteRisk: 'high', liveOn: false });
+    expect(db.getCamera('CAM 1')?.liveOn).toBe(false);
     db.createZone({ id: 'z-new', cameraId: 'CAM 1', name: 'Store', kind: 'restricted', points: zones[0].points });
     expect(db.getCamera('CAM 1')?.siteRisk).toBe('high');
     expect(db.listAll().zones.filter((z) => z.cameraId === 'CAM 1').map((z) => z.id)).toEqual(['z-old', 'z-new']);

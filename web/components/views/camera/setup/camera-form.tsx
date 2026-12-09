@@ -24,7 +24,8 @@ export function CameraForm({ camera }: { camera: Camera }) {
   const [resetKey, setResetKey] = useState(0);   // remounts the source field on Reset, so its inputs reset too
   const sameSource = draft.streamUrl === camera.streamUrl;
   // Field by field: the saved camera's keys may come back in another order.
-  const dirty = (Object.keys(camera) as (keyof Camera)[]).some((k) => JSON.stringify(draft[k]) !== JSON.stringify(camera[k]));
+  // liveOn belongs to the switch, which saves on its own; the form neither compares nor sends it.
+  const dirty = (Object.keys(camera) as (keyof Camera)[]).some((k) => k !== 'liveOn' && JSON.stringify(draft[k]) !== JSON.stringify(camera[k]));
   const edit = (u: Partial<Camera>): void => { setDraft((d) => ({ ...d, ...u })); setSaved(false); };
   const toggleGear = (g: Gear): void => edit({ requiredGear: draft.requiredGear.includes(g) ? draft.requiredGear.filter((x) => x !== g) : [...draft.requiredGear, g] });
 
@@ -32,7 +33,7 @@ export function CameraForm({ camera }: { camera: Camera }) {
   const submit = async (e: FormEvent): Promise<void> => {
     e.preventDefault();
     setSaving(true);
-    const next = { ...draft, name: draft.name.trim() || camera.name, area: draft.area.trim(), streamUrl: draft.streamUrl.trim() };
+    const next = { ...draft, name: draft.name.trim() || camera.name, area: draft.area.trim(), streamUrl: draft.streamUrl.trim(), liveOn: camera.liveOn };
     const ok = await saveCamera(next);
     setSaving(false);
     if (!ok) return;
@@ -54,7 +55,7 @@ export function CameraForm({ camera }: { camera: Camera }) {
           <input className={field} value={draft.area} placeholder="For example Zone 4 · packing" onChange={(e) => edit({ area: e.target.value })} />
         </label>
         <SourceField key={resetKey} cameraId={camera.id} value={draft.streamUrl} onChange={(streamUrl, problem) => { edit({ streamUrl }); setSourceError(problem); }} />
-        {camera.streamUrl && sameSource ? <LiveConnection key={camera.streamUrl} cameraId={camera.id} /> : null}
+        {camera.streamUrl && sameSource ? <LiveConnection key={`${camera.streamUrl}:${camera.liveOn}`} camera={camera} /> : null}
 
         {draft.streamUrl ? (
           <div className="flex flex-col gap-1.5">

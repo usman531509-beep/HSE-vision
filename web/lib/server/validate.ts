@@ -29,7 +29,9 @@ export function parseCamera(id: string, body: unknown): Parsed<Camera> {
   if (!SITE_RISKS.includes(siteRisk)) return fail(`Site risk must be one of: ${SITE_RISKS.join(', ')}.`);
   const checkFps = parseCheckFps(body.checkFps);
   if (!checkFps.ok) return checkFps;
-  return { ok: true, value: { id, name, area, requiredGear: [...new Set(gear)], confirmFrames, streamUrl: stream.value, checkFps: checkFps.value, siteRisk } };
+  if (body.liveOn !== undefined && typeof body.liveOn !== 'boolean') return fail('liveOn must be true or false.');
+  const liveOn = body.liveOn ?? true;
+  return { ok: true, value: { id, name, area, requiredGear: [...new Set(gear)], confirmFrames, streamUrl: stream.value, checkFps: checkFps.value, siteRisk, liveOn } };
 }
 
 /** Frames a second checked on the live stream (FR-A2): a whole number in the CHECK_FPS range; left out, the default. */

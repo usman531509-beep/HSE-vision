@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import { cameraApi } from '@/lib/camera/api';
 import type { Camera } from '@/lib/camera/types';
 import { LIVE_STATE, useLiveStatus } from '../../camera/live-status';
+import { LiveSwitch } from '../../camera/live-switch';
 import { useCamera } from '../../camera/state';
 import { btn, Card, Chip, cx, Icon, meta } from '../../ui';
 import { LivePanel } from './live-panel';
@@ -47,6 +48,7 @@ function LiveTile({ camera, onOpen }: { camera: Camera; onOpen: (cameraId: strin
           <b className="truncate text-[13px] font-semibold">{camera.name}</b>
           <Chip tone={st.tone}>{st.label}</Chip>
         </span>
+        <LiveSwitch camera={camera} />
         {status?.error ? <span className={cx(meta, 'text-act')} role="alert">{status.error}</span> : null}
         {status?.clipsWaiting ? (
           <span className={cx(meta, 'text-watch-ink')} role="status">
@@ -64,8 +66,28 @@ function LiveTile({ camera, onOpen }: { camera: Camera; onOpen: (cameraId: strin
         {status ? <OutageLog cameraId={camera.id} downSince={status.downSince} lastDay={status.outagesLastDay} /> : null}
       </figcaption>
     </figure>
-    {live ? <LivePanel status={status} /> : null}
+    {live ? <LivePanel status={status} requiredGear={camera.requiredGear} /> : null}
     </div>
+  );
+}
+
+/** A connected camera whose live analysis is switched off: no polling, no picture, just the way to turn it back on. */
+function PausedTile({ camera }: { camera: Camera }) {
+  return (
+    <figure className="flex flex-col gap-2">
+      <div className="relative grid aspect-video place-items-center overflow-hidden rounded-[12px] bg-cam p-4 text-center text-[12.5px] text-cam-ink/80">
+        <span className="inline-flex items-center gap-1.5"><Icon name="pause" className="size-4" />Live analysis is off</span>
+        <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center bg-black/45 px-2.5 py-1.5 text-[10.5px] font-medium tabular-nums">{camera.id}</div>
+      </div>
+      <figcaption className="flex flex-col gap-1">
+        <span className="flex items-center justify-between gap-2">
+          <b className="truncate text-[13px] font-semibold">{camera.name}</b>
+          <Chip tone="off">Off</Chip>
+        </span>
+        <LiveSwitch camera={camera} />
+        <span className={meta}>Not watched and nothing is recorded. The address and login are kept; turn it on to start again.</span>
+      </figcaption>
+    </figure>
   );
 }
 
@@ -77,12 +99,14 @@ export function LiveFeedsCard({ onOpen }: { onOpen: (cameraId: string) => void }
     <Card
       tour="camera"
       title="Camera wall"
-      sub={connected.length ? 'Live analysis of every connected camera. Footage with an event is saved as evidence under Recorded analysis.' : 'No camera is connected to a live stream yet.'}
+      sub={connected.length ? 'Live analysis of every connected camera; switch each on or off. Footage with an event is saved as evidence under Recorded analysis.' : 'No camera is connected to a live stream yet.'}
       extra={<Link href="/camera/setup" className={btn('light', 'sm')}>Camera setup</Link>}
     >
       {connected.length ? (
         <div className="grid grid-cols-2 gap-6 max-nav:grid-cols-1">
-          {connected.map((c) => <LiveTile key={`${c.id}:${c.streamUrl}`} camera={c} onOpen={onOpen} />)}
+          {connected.map((c) => (c.liveOn
+            ? <LiveTile key={`${c.id}:${c.streamUrl}`} camera={c} onOpen={onOpen} />
+            : <PausedTile key={c.id} camera={c} />))}
         </div>
       ) : (
         <p className={meta}>Open Camera setup, pick a camera and choose where its live picture comes from. The setup walks you through it and shows the picture before you save.</p>

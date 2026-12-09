@@ -4,8 +4,8 @@ import { syncStream } from '@/lib/server/live';
 import { parseCamera, problem, readJson } from '@/lib/server/validate';
 import { handler } from '@/lib/server/route';
 
-/** Saves a camera's name, area, rules, stream address and check rate. A changed address starts, restarts or stops live
-    analysis, and a changed rate restarts it; if the analysis service cannot be told, the camera is still saved and the
+/** Saves a camera's name, area, rules, stream address, check rate and live on/off. A changed address or switch starts,
+    restarts or stops live analysis, and a changed rate restarts it; if the analysis service cannot be told, the camera is still saved and the
     Live view shows why it is not running. */
 export const PUT = handler(async (request: Request, ctx: RouteContext<'/api/cameras/[id]'>) => {
   const { id } = await ctx.params;
@@ -15,12 +15,12 @@ export const PUT = handler(async (request: Request, ctx: RouteContext<'/api/came
   // The browser only ever sees a masked password; a mask sent back means "keep the saved one".
   const url = typeof body === 'object' && body !== null ? (body as { streamUrl?: unknown }).streamUrl : undefined;
   // A body without a check rate keeps the saved one rather than resetting it to the default.
-  const parsed = parseCamera(id, { checkFps: before.checkFps, ...(body as object), streamUrl: typeof url === 'string' ? unmaskStreamUrl(url.trim(), before.streamUrl) : url });
+  const parsed = parseCamera(id, { checkFps: before.checkFps, liveOn: before.liveOn, ...(body as object), streamUrl: typeof url === 'string' ? unmaskStreamUrl(url.trim(), before.streamUrl) : url });
   if (!parsed.ok) return problem(400, parsed.error);
   const saved = updateCamera(parsed.value);
   if (!saved) return problem(404, `Camera ${id} does not exist.`);
   const rateChanged = saved.streamUrl !== '' && before.checkFps !== saved.checkFps;
-  if (before.streamUrl !== saved.streamUrl || rateChanged) await syncStream(saved, new URL(request.url).origin);
+  if (before.streamUrl !== saved.streamUrl || rateChanged || before.liveOn !== saved.liveOn) await syncStream(saved, new URL(request.url).origin);
   return Response.json({ ...saved, streamUrl: maskStreamUrl(saved.streamUrl) });
 }, { write: true });
 
