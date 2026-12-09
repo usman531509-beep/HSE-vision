@@ -25,7 +25,7 @@ export async function runCheck(url: string, cameraId: string, report: (c: Check)
 export function PictureCheck({ check, problem, disabled, onRun }: { check: Check; problem: string | null; disabled: boolean; onRun: () => void }) {
   const message = check.state === 'testing' ? 'Connecting to the camera… this can take up to 15 seconds.'
     : check.state === 'failed' ? check.text
-      : check.state === 'ok' ? `This is what the camera sees (${check.width}×${check.height}). If it is the right one, save to start watching it.`
+      : check.state === 'ok' ? `A still picture from the camera, taken just now (${check.width}×${check.height}). If it is the right camera, select Save camera: live video and analysis start then, on the camera wall.`
         : problem ?? 'Everything is filled in. Check the picture before you save.';
   const tone = check.state === 'failed' ? 'text-act' : check.state === 'ok' ? 'text-low' : '';
 
@@ -43,7 +43,7 @@ export function PictureCheck({ check, problem, disabled, onRun }: { check: Check
       </p>
       {check.state === 'ok' ? (
         // A data: URL from the check; next/image adds nothing for it.
-        <img src={check.preview} alt="One picture from the camera, taken just now" className="aspect-video w-full max-w-[480px] rounded-[10px] bg-cam object-contain" />
+        <img src={check.preview} alt="A still picture from the camera, taken just now" className="aspect-video w-full max-w-[480px] rounded-[10px] bg-cam object-contain" />
       ) : null}
     </section>
   );
