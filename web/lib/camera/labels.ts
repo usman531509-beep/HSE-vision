@@ -2,9 +2,11 @@
 import type { Tone } from '../data';
 import type { EventDef, ZoneKindDef } from './pack';
 import { PACKS } from './packs';
-import type { CameraEvent, CoreEventType, CoreZoneKind, EventType, Gear, Processing, Review, Zone, ZoneKind } from './types';
+import type { CameraEvent, CoreEventType, CoreZoneKind, EventType, Gear, Processing, Review, TrackedObject, Zone, ZoneKind } from './types';
 
 export const GEAR_LABEL: Record<Gear, string> = { helmet: 'Helmet', vest: 'Safety vest', gloves: 'Gloves', hairnet: 'Hairnet', mask: 'Face mask' };
+/** Objects the detector tracks besides people (FR-B1). */
+export const OBJECT_LABEL: Record<TrackedObject, string> = { car: 'Car', motorcycle: 'Motorcycle', bottle: 'Bottle' };
 export const GEARS = Object.keys(GEAR_LABEL) as Gear[];
 /** Gear the vision service's model can see; keep in step with CLASSES in vision-service/ppe.py. */
 export const MODEL_GEAR: readonly Gear[] = ['helmet', 'vest', 'gloves', 'mask'];

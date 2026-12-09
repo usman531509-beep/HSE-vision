@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { CHECK_FPS } from '../camera/constants';
 import { modeOf } from '../camera/rule-modes';
 import { buildEvents } from '../camera/rules';
 import type { Camera, ObjectBox, TrackBox, Video, Zone, ZoneKind } from '../camera/types';
 import type { SopFinding } from './types';
 
-const camera: Camera = { id: 'CAM 1', name: 'Bay 1', area: 'Forecourt', requiredGear: [], confirmFrames: 12, siteRisk: 'normal' };
+const camera: Camera = { id: 'CAM 1', name: 'Bay 1', area: 'Forecourt', requiredGear: [], confirmFrames: 12, streamUrl: '', siteRisk: 'normal', checkFps: CHECK_FPS.default };
 const finding = (over: Partial<SopFinding>): SopFinding => ({ type: 'fire_smoke', t: 4, confidence: 0.71, since_s: 0.5, box: [10, 20, 30, 40], ...over });
 const video = (events: SopFinding[]): Video => ({
   id: 'live-0000abcd', cameraId: camera.id, fileName: 'clip.mp4', src: '', recordedAt: 'now', durationS: 30, fps: 25, status: 'completed',

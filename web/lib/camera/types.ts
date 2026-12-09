@@ -1,6 +1,6 @@
 /* Camera module data shapes. They follow HSE_Camera_Module_Docs/04_API_AND_DATA_STRUCTURE.md,
    so the demo source can later be swapped for the FastAPI responses without touching the screens. */
-import type { PackEventType, PackVideo, PackZoneKind } from './packs';
+import type { PackEventType, PackLive, PackVideo, PackZoneKind } from './packs';
 import type { Severity } from './triage';
 
 export type Gear = 'helmet' | 'vest' | 'gloves' | 'hairnet' | 'mask';
@@ -72,8 +72,12 @@ export interface Camera {
   requiredGear: Gear[];
   /** Source frames a finding must last before it becomes an event (filters one-frame glitches). */
   confirmFrames: number;
+  /** Live stream address (RTSP, from a DVR/NVR channel or OBS; see stream.ts); empty when not connected. Masked in browsers. */
+  streamUrl: string;
   /** Risk of the site this camera watches; scales its events' triage priority (FR-C3). */
   siteRisk: SiteRisk;
+  /** Frames a second the models check on the live stream (CHECK_FPS range, FR-A2). */
+  checkFps: number;
 }
 
 export interface Zone { id: string; cameraId: string; name: string; kind: ZoneKind; points: Point[] }
@@ -157,3 +161,39 @@ export interface CameraEvent {
 export type DetectedEvent = Omit<CameraEvent, 'review' | 'detectedType' | 'reason' | 'mergedInto' | 'decidedAt' | 'shadow'>;
 /** An event straight from the rules, before repeats are merged. */
 export type RawEvent = Omit<DetectedEvent, 'repeats'>;
+
+/** What the Live view shows about one camera. `off` means the vision service is not analysing it. Packs add their
+    own fields (PackLive). */
+export type LiveStatus = LiveFields & PackLive;
+interface LiveFields {
+  state: 'off' | 'connecting' | 'live' | 'error' | 'stopped';
+  error: string | null;
+  /** People in view right now. */
+  people: number;
+  /** Cars, motorcycles and bottles in view right now. */
+  objects: Partial<Record<TrackedObject, number>>;
+  /** The check rate the camera is set to (frames a second). */
+  checkFps: number;
+  /** Frames actually analysed per second over the last clip. */
+  fps: number;
+  clipsSent: number;
+  lastClipAt: string | null;
+  /** Clips the vision service is holding because it could not reach this app; sent when it can (FR-B5). */
+  clipsWaiting: number;
+  /** Start of the outage going on now (ISO), or null when the camera is sending (FR-A3). */
+  downSince: string | null;
+  /** Ended outages in the last 24 hours. */
+  outagesLastDay: number;
+}
+
+/** A camera, DVR or NVR that answered the ONVIF discovery probe (FR-A1). */
+export interface DiscoveredCamera {
+  ip: string;
+  /** Its ONVIF service addresses. */
+  xaddrs: string[];
+  name: string | null;
+  hardware: string | null;
+}
+
+/** A time a camera stopped sending pictures, from the vision service's outage log (FR-A3). */
+export interface Outage { start: string; end: string; seconds: number; reason: string }

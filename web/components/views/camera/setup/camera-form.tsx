@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import { CONFIRM_OPTIONS } from '@/lib/camera/constants';
+import { CHECK_FPS, CONFIRM_OPTIONS } from '@/lib/camera/constants';
 import { GEAR_LABEL, GEARS, MODEL_GEAR } from '@/lib/camera/labels';
 import { SITE_RISK, SITE_RISKS } from '@/lib/camera/triage';
 import type { Camera, Gear } from '@/lib/camera/types';
@@ -9,12 +9,17 @@ import { useCamera } from '../../../camera/state';
 import { useConfirm } from '../../../confirm';
 import { btn, Card, cx, Icon, meta, segBtn, segWrap } from '../../../ui';
 import { field, fieldLabel } from '@/components/camera/fields';
+import { SourceField } from './source-field';
+
+const RATES = Array.from({ length: CHECK_FPS.max - CHECK_FPS.min + 1 }, (_, i) => CHECK_FPS.min + i);
 
 /** Name, area and rules for the selected camera. Keyed by camera id, so the draft resets when the camera changes. */
 export function CameraForm({ camera }: { camera: Camera }) {
   const { saveCamera } = useCamera();
   const [draft, setDraft] = useState(camera);
   const [saved, setSaved] = useState(false);
+  const [sourceError, setSourceError] = useState<string | null>(null);
+  const [resetKey, setResetKey] = useState(0);   // remounts the source field on Reset, so its inputs reset too
   const dirty = JSON.stringify(draft) !== JSON.stringify(camera);
   const edit = (u: Partial<Camera>): void => { setDraft((d) => ({ ...d, ...u })); setSaved(false); };
   const toggleGear = (g: Gear): void => edit({ requiredGear: draft.requiredGear.includes(g) ? draft.requiredGear.filter((x) => x !== g) : [...draft.requiredGear, g] });
@@ -23,7 +28,7 @@ export function CameraForm({ camera }: { camera: Camera }) {
   const submit = async (e: FormEvent): Promise<void> => {
     e.preventDefault();
     setSaving(true);
-    const ok = await saveCamera({ ...draft, name: draft.name.trim() || camera.name, area: draft.area.trim() });
+    const ok = await saveCamera({ ...draft, name: draft.name.trim() || camera.name, area: draft.area.trim(), streamUrl: draft.streamUrl.trim() });
     setSaving(false);
     if (ok) setSaved(true);
   };
@@ -39,6 +44,22 @@ export function CameraForm({ camera }: { camera: Camera }) {
           <span className={fieldLabel}>Area</span>
           <input className={field} value={draft.area} placeholder="For example Zone 4 · packing" onChange={(e) => edit({ area: e.target.value })} />
         </label>
+        <SourceField key={resetKey} cameraId={camera.id} value={draft.streamUrl} onChange={(streamUrl, problem) => { edit({ streamUrl }); setSourceError(problem); }} />
+
+        {draft.streamUrl ? (
+          <div className="flex flex-col gap-1.5">
+            <span className={fieldLabel} id="rate-label">Frames checked a second</span>
+            <div className={cx(segWrap, 'self-start')} role="group" aria-labelledby="rate-label">
+              {RATES.map((fps) => (
+                <button key={fps} type="button" className={segBtn} aria-pressed={draft.checkFps === fps} onClick={() => edit({ checkFps: fps })}>
+                  {fps}{fps === CHECK_FPS.default ? ' (default)' : ''}
+                </button>
+              ))}
+            </div>
+            <p className={meta}>Higher finds things sooner but uses more of the analysis computer. A laptop CPU manages about one or two cameras at 1 a second.</p>
+          </div>
+        ) : null}
+
         <fieldset className="flex flex-col gap-1.5">
           <legend className={cx(fieldLabel, 'mb-1.5')}>Safety gear everyone must wear</legend>
           <div className="grid grid-cols-2 gap-2 max-compact:grid-cols-1">
@@ -80,8 +101,8 @@ export function CameraForm({ camera }: { camera: Camera }) {
 
         <div className="flex flex-wrap items-center justify-end gap-2">
           <span className={cx(meta, 'mr-auto')} role="status">{saved && !dirty ? 'Saved. Camera analysis now uses these rules.' : dirty ? 'Unsaved changes' : ''}</span>
-          <button type="button" className={btn('light')} disabled={!dirty} onClick={() => { setDraft(camera); setSaved(false); }}>Reset</button>
-          <button type="submit" className={btn('dark')} disabled={!dirty || saving}>{saving ? 'Saving…' : 'Save camera'}</button>
+          <button type="button" className={btn('light')} disabled={!dirty} onClick={() => { setDraft(camera); setSaved(false); setSourceError(null); setResetKey((k) => k + 1); }}>Reset</button>
+          <button type="submit" className={btn('dark')} disabled={!dirty || saving || !!sourceError}>{saving ? 'Saving…' : 'Save camera'}</button>
         </div>
       </form>
       <DeleteCamera camera={camera} />
