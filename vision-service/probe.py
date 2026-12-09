@@ -42,7 +42,8 @@ def snapshot(url: str) -> dict:
     """Connects once and returns the picture size and a small JPEG preview, or `{"ok": False, "reason": code}`."""
     if not shutil.which("ffmpeg"):
         raise ProbeError("ffmpeg is not installed on the analysis server.")
-    cmd = ["ffmpeg", "-v", "error", "-nostdin", "-rtsp_transport", "tcp", "-i", url,
+    # Keyframes only: joined mid-stream, the first frames lack the picture they build on and decode black or smeared.
+    cmd = ["ffmpeg", "-v", "error", "-nostdin", "-rtsp_transport", "tcp", "-skip_frame", "nokey", "-i", url,
            "-frames:v", "1", "-an", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "3", "-"]
     try:
         run = subprocess.run(cmd, capture_output=True, timeout=TIMEOUT_S)
