@@ -19,6 +19,13 @@ export const STATION_EVENTS: Record<StationEventType, EventDef> = {
   no_attendant: sop({ label: 'No attendant near the tanker', short: 'No attendant', tone: 'watch', severity: 'high', rule: 'Attendant near the tanker during unloading' }),
   no_cones: sop({ label: 'Tanker not coned off', short: 'No cones', tone: 'watch', severity: 'high', rule: 'Cones or barriers on at least 2 sides of the tanker' }),
   no_vest: sop({ label: 'No vest near the tanker', short: 'No vest', tone: 'watch', severity: 'high', rule: 'Everyone near the tanker wears a vest' }),
+  // The bottle class comes from a general-purpose detector that often misses or mistakes small bottles at CCTV
+  // distance, so this rule starts in shadow until reviews show it is precise enough to alert on.
+  bottle_at_pump: {
+    label: 'Bottle at a pump', short: 'Bottle at pump', tone: 'watch', severity: 'high', defaultMode: 'shadow',
+    rule: 'No fuel sold into bottles or loose containers',
+    note: 'Bottles are found by a general-purpose detector and are easy to miss or mistake at camera distance. This rule starts in shadow mode: switch it to Live under Camera setup → Rules once reviews show it is reliable.',
+  },
 };
 
 export const isSop = (type: string): type is SopRule => STATION_EVENTS[type as StationEventType]?.group === SOP_GROUP;
@@ -28,7 +35,10 @@ export const STATION_ZONE_KINDS: Record<StationZoneKind, ZoneKindDef> = {
   tank_area: { label: 'Tank area', hint: 'Underground tank fill points and vents. Anyone walking in is a high-severity event.', tone: 'act', entry: 'tank_area_entry' },
   generator: { label: 'Generator', hint: 'Generator or electrical room. Anyone walking in is a high-severity event.', tone: 'act', entry: 'generator_entry' },
   decant: { label: 'Decant bay', hint: 'Where the tanker unloads. People belong here; events inside it say so, to help judge SOP findings.', tone: 'watch' },
-  pump_island: { label: 'Pump island', hint: 'Customers and attendants belong here, so no event by itself; events inside it say so.', tone: 'watch' },
+  pump_island: {
+    label: 'Pump island', hint: 'Customers and attendants belong here, so people are not an event; a bottle held here is. Other events inside it say so.',
+    tone: 'watch', packEvent: 'bottle_at_pump',
+  },
 };
 
 /** What the SOP models detect, by their class names (the vision service's SOP MODELS). */

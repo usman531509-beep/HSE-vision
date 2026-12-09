@@ -10,8 +10,8 @@ import { dueAt, isOpen, needsResponse, priority, priorityContexts, queueOrder, S
 import type { EventType, Review } from '@/lib/camera/types';
 import { useCamera } from '../../camera/state';
 import { BigStat } from '../../figures';
-import { Chip, cx, Filters, PageHead } from '../../ui';
-import { field, fieldLabel } from '@/components/camera/fields';
+import { Chip, Filters, PageHead } from '../../ui';
+import { Select } from '../../select';
 import { EventPanel } from './event-panel';
 import { QueueCard } from './queue';
 import { TrainingExportCard } from './training-export';
@@ -80,20 +80,14 @@ export function TriageView() {
       <div className="mb-4 flex flex-wrap items-end gap-x-6 gap-y-3">
         <Filters label="Status" options={STATUS_FILTERS} value={status} onChange={setStatus} />
         <Filters label="Severity" options={[['any', 'Any severity'], ...SEVERITIES.map((s): [Severity, string] => [s, SEVERITY[s].label])]} value={severity} onChange={setSeverity} />
-        <label className="flex flex-col gap-1">
-          <span className={fieldLabel}>Camera</span>
-          <select className={cx(field, 'h-9 w-auto')} value={cameraId} onChange={(e) => setCameraId(e.target.value)}>
-            <option value={ALL}>All cameras</option>
-            {cameras.map((c) => <option key={c.id} value={c.id}>{c.id} · {c.name}</option>)}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1">
-          <span className={fieldLabel}>Use case</span>
-          <select className={cx(field, 'h-9 w-auto')} value={type} onChange={(e) => setType(e.target.value as EventType)}>
-            <option value={ALL}>All use cases</option>
-            {types.map((t) => <option key={t} value={t}>{eventDef(t).label}</option>)}
-          </select>
-        </label>
+        <Select
+          label="Camera" size="sm" className="min-w-55" value={cameraId} onChange={setCameraId}
+          options={[[ALL, 'All cameras'], ...cameras.map((c) => [c.id, `${c.id} · ${c.name}`] as const)]}
+        />
+        <Select
+          label="Use case" size="sm" className="min-w-55" value={type} onChange={setType}
+          options={[[ALL, 'All use cases'], ...types.map((t) => [t, eventDef(t).label] as const)]}
+        />
       </div>
       <div className="grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] items-start gap-4 max-nav:grid-cols-1">
         <QueueCard queue={queue} selectedId={selected?.id ?? null} onPick={setPicked} now={now} videoOf={videoOf} contextOf={contextOf} />

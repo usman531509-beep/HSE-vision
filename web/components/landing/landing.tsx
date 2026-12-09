@@ -8,8 +8,9 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
-  ArrowLeft, ArrowRight, ArrowUpRight, Camera, ChevronDown, Clock, FileText, Gauge, Lock, MapPin, Menu, Mouse, Search, ShieldCheck, X,
+  ArrowLeft, ArrowRight, ArrowUpRight, Camera, Clock, FileText, Gauge, Lock, MapPin, Menu, Mouse, Search, ShieldCheck, X,
 } from 'lucide-react';
+import { Select, type SelectOptions } from '../select';
 import { kpi, site, zones, type Range } from '@/lib/data';
 
 const Plant3D = dynamic(() => import('./plant3d').then((m) => m.Plant3D), { ssr: false, loading: () => <div className="p3-loading">Loading the 3D hall…</div> });
@@ -150,6 +151,7 @@ function Hero() {
 
 /* ---------- Filter bar + zone carousel ---------- */
 type SevFilter = 'all' | 'act' | 'watch' | 'low';
+const SEV_OPTIONS: SelectOptions<SevFilter> = [['all', 'Any severity'], ['act', 'Act · 70 and up'], ['watch', 'Watch · 40 to 69'], ['low', 'Low · under 40']];
 function Zones() {
   const [q, setQ] = useState('');
   const [range, setRange] = useState<Range>('shift');
@@ -186,25 +188,17 @@ function Zones() {
           <span className="lp-sr">Zone, machine or cause</span>
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Zone, machine or cause" />
         </label>
-        <label className="lp-field">
+        <div className="lp-field">
           <Clock size={16} aria-hidden="true" />
-          <span className="lp-sr">Time range</span>
-          <select value={range} onChange={(e) => setRange(e.target.value as Range)}>
-            {(Object.keys(RANGE_LABEL) as Range[]).map((r) => <option key={r} value={r}>{RANGE_LABEL[r]}</option>)}
-          </select>
-          <ChevronDown size={16} aria-hidden="true" />
-        </label>
-        <label className="lp-field">
+          <Select
+            label="Time range" hideLabel variant="bare" className="h-full flex-1" value={range} onChange={setRange}
+            options={(Object.keys(RANGE_LABEL) as Range[]).map((r) => [r, RANGE_LABEL[r]] as const)}
+          />
+        </div>
+        <div className="lp-field">
           <Gauge size={16} aria-hidden="true" />
-          <span className="lp-sr">Severity</span>
-          <select value={sev} onChange={(e) => setSev(e.target.value as SevFilter)}>
-            <option value="all">Any severity</option>
-            <option value="act">Act · 70 and up</option>
-            <option value="watch">Watch · 40 to 69</option>
-            <option value="low">Low · under 40</option>
-          </select>
-          <ChevronDown size={16} aria-hidden="true" />
-        </label>
+          <Select label="Severity" hideLabel variant="bare" className="h-full flex-1" value={sev} onChange={setSev} options={SEV_OPTIONS} />
+        </div>
         <button type="submit" className="lp-search-btn" aria-label="Show zones"><Search size={20} /></button>
       </form>
       <p className="lp-kpis" aria-live="polite">

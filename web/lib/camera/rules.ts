@@ -1,36 +1,11 @@
 /* The "Rules" step of the pipeline: turns person tracks, gear verdicts, pack findings and the camera's set-up into events.
    Runs on the server (lib/server/camera-db.ts) after analysis and whenever a camera, area or gear rule changes. */
+import { VEHICLES } from './constants';
 import { GEAR_LABEL, zoneKindDef } from './labels';
 import { footPoint, insidePolygon } from './geometry';
 import { PACKS } from './packs';
-import type { Camera, GearSighting, RawEvent, Video, Zone } from './types';
-
-interface Run { start: number; confs: number[]; lastSeen: number }
-
-/** Stretches where a track's feet are inside the zone for at least `minSamples` samples.
-    Gaps up to `minSamples` long are bridged, so feet jittering on the edge count as one entry, not several. */
-function zoneRuns(video: Video, zone: Zone, minSamples: number): Map<number, Run[]> {
-  const out = new Map<number, Run[]>();
-  const open = new Map<number, Run>();
-  const close = (id: number) => {
-    const run = open.get(id);
-    open.delete(id);
-    if (!run || run.confs.length < minSamples) return;
-    out.set(id, [...(out.get(id) ?? []), run]);
-  };
-  (video.tracks?.frames ?? []).forEach(([t, boxes], i) => {
-    for (const b of boxes) {
-      if (!insidePolygon(footPoint(b), zone.points)) continue;
-      const run = open.get(b[0]) ?? { start: t, confs: [], lastSeen: i };
-      run.confs.push(b[5]);
-      run.lastSeen = i;
-      open.set(b[0], run);
-    }
-    for (const [id, run] of [...open]) if (i - run.lastSeen > minSamples) close(id);
-  });
-  for (const id of [...open.keys()]) close(id);
-  return out;
-}
+import { insideRuns, runConfidence, samplesFor } from './runs';
+import type { Box, Camera, GearSighting, ObjectBox, RawEvent, Video, Zone } from './types';
 
 /** First time a track has been visible for `minSamples` samples in a row. */
 function confirmedAt(video: Video, trackId: number, minSamples: number): number | undefined {
@@ -42,33 +17,45 @@ function confirmedAt(video: Video, trackId: number, minSamples: number): number 
   return undefined;
 }
 
-const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
-const round2 = (n: number) => Math.round(n * 100) / 100;
-
 /** The gear verdicts of one video, tagged with its id. */
 export const sightingsOf = (video: Video): GearSighting[] => (video.gear?.sightings ?? []).map((s) => ({ ...s, videoId: video.id }));
 
+/** A video's car and motorcycle boxes, sample by sample; empty for videos analysed before objects were tracked. */
+const vehicleFrames = (video: Video): [number, ObjectBox[]][] =>
+  (video.objects?.frames ?? []).map(([t, boxes]) => [t, boxes.filter((b) => VEHICLES.includes(b[6]))]);
+
 export function buildEvents(video: Video, camera: Camera, zones: Zone[]): RawEvent[] {
   if (!video.tracks) return [];
-  const minSamples = Math.max(1, Math.round((camera.confirmFrames / video.fps) * video.tracks.fps));
+  const minSamples = samplesFor(camera.confirmFrames, video.fps, video.tracks.fps);
+  const vehicleSamples = video.objects ? samplesFor(camera.confirmFrames, video.fps, video.objects.fps) : 0;
   const frameOf = (t: number) => Math.round(t * video.fps);
   const events: RawEvent[] = [];
 
   const camZones = zones.filter((z) => z.cameraId === camera.id && z.points.length >= 3);
   for (const zone of camZones) {
+    // Every entry event keeps the ":zone:<zone id>:" id, which deleting an area relies on to drop its reviews.
     // FR-B2: only kinds with an entry event raise one; the rest are places people belong.
-    const type = zoneKindDef(zone.kind).entry;
-    if (!type) continue;
-    for (const [trackId, runs] of zoneRuns(video, zone, minSamples)) {
-      runs.forEach((run, n) => {
-        // Every entry kind keeps the ":zone:<zone id>:" id, which deleting an area relies on to drop its reviews.
-        const id = `${video.id}:zone:${zone.id}:${trackId}:${n}`;
-        events.push({
-          id, cameraId: camera.id, videoId: video.id, type,
+    const { entry, vehicleEntry } = zoneKindDef(zone.kind);
+    const inZone = (b: Parameters<typeof footPoint>[0]) => insidePolygon(footPoint(b), zone.points);
+    if (entry) {
+      for (const [trackId, runs] of insideRuns(video.tracks.frames, inZone, minSamples)) {
+        runs.forEach((run, n) => events.push({
+          id: `${video.id}:zone:${zone.id}:${trackId}:${n}`, cameraId: camera.id, videoId: video.id, type: entry,
           description: `person-${trackId} entered ${zone.name}`,
-          t: run.start, frame: frameOf(run.start), confidence: round2(avg(run.confs)), trackId, zoneId: zone.id,
-        });
-      });
+          t: run.start, frame: frameOf(run.start), confidence: runConfidence(run), trackId, zoneId: zone.id,
+        }));
+      }
+    }
+    // A vehicle is not a tracked person: trackId 0, and its box marks it on the evidence.
+    if (vehicleEntry) {
+      for (const [num, runs] of insideRuns(vehicleFrames(video), inZone, vehicleSamples)) {
+        runs.forEach((run, n) => events.push({
+          id: `${video.id}:zone:${zone.id}:vehicle-${num}:${n}`, cameraId: camera.id, videoId: video.id, type: vehicleEntry,
+          description: `${run.first[6]}-${num} entered ${zone.name}`,
+          t: run.start, frame: frameOf(run.start), confidence: runConfidence(run), trackId: 0, zoneId: zone.id,
+          box: run.first.slice(1, 5) as Box,
+        }));
+      }
     }
   }
 

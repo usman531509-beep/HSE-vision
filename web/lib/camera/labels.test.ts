@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { CORE_EVENT_TYPES, EVENT_TYPES, eventDef, isEventType, ruleOf, ZONE_KINDS, zoneKindDef } from './labels';
+import { CORE_EVENT_TYPES, EVENT_TYPES, eventDef, isEventType, ruleOf, ZONE_KINDS, zoneEvents, zoneKindDef } from './labels';
 
 describe('event types and area kinds from the core and the packs in use', () => {
   it('lists the core types first, then the packs\'', () => {
-    expect(EVENT_TYPES.slice(0, CORE_EVENT_TYPES.length)).toEqual(['restricted_zone_entry', 'possible_missing_ppe']);
+    expect(EVENT_TYPES.slice(0, CORE_EVENT_TYPES.length)).toEqual(['restricted_zone_entry', 'possible_missing_ppe', 'vehicle_in_walkway']);
     expect(ZONE_KINDS[0]).toBe('restricted');
     expect(zoneKindDef('restricted').entry).toBe('restricted_zone_entry');
   });
@@ -20,5 +20,12 @@ describe('event types and area kinds from the core and the packs in use', () => 
     const zones = [{ id: 'z', cameraId: 'C', name: 'Store', kind: 'restricted' as const, points: [] }];
     expect(ruleOf({ type: 'restricted_zone_entry', zoneId: 'z' }, zones)).toBe('Stay out of Store (restricted area)');
     expect(ruleOf({ type: 'possible_missing_ppe', gear: 'helmet' }, zones)).toBe('Helmet required');
+    expect(ruleOf({ type: 'vehicle_in_walkway', zoneId: 'z' }, zones)).toBe('No cars or motorcycles in walkways');
+  });
+
+  it('says which events each area kind can raise', () => {
+    expect(zoneEvents('restricted')).toEqual(['restricted_zone_entry']);
+    expect(zoneEvents('walkway')).toEqual(['vehicle_in_walkway']);
+    expect(zoneEvents('old_kind')).toEqual([]);
   });
 });

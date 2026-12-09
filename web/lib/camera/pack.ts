@@ -3,7 +3,7 @@
    one place, packs.ts. Types only, so the dependency stays pack → core. */
 import type { Tone } from '../data';
 import type { Severity } from './triage';
-import type { Camera, EventType, RawEvent, Video, Zone } from './types';
+import type { Camera, EventType, RawEvent, RuleMode, Video, Zone } from './types';
 
 /** How the app shows and ranks one event type. */
 export interface EventDef {
@@ -17,6 +17,8 @@ export interface EventDef {
   note?: string;
   /** Events of a group share one filter and one analytics column, named by the group. */
   group?: string;
+  /** The mode a new rule starts in (FR-C4); `shadow` for rules whose detector is not yet proven. Default live. */
+  defaultMode?: RuleMode;
 }
 
 /** What a drawn area is and, in one line, what the rules do with it. `tone` colours the area. */
@@ -26,6 +28,10 @@ export interface ZoneKindDef {
   tone: 'act' | 'watch';
   /** The event a person walking in raises; none for areas where people belong. */
   entry?: EventType;
+  /** The event a car or motorcycle driving in raises (the core rules check it, like `entry`). */
+  vehicleEntry?: EventType;
+  /** An event a pack's own rules raise inside this kind of area, so screens can say the area raises events. */
+  packEvent?: EventType;
 }
 
 /** Helpers a pack's rules get from the core rules run. */

@@ -1,3 +1,5 @@
+import type { TrackedObject } from './types';
+
 /** Evidence thumbnails: one frame every `step` seconds, tiled `cols` across, each tile w × h.
     The vision service builds sprites for uploads with these same values. */
 export const SPRITE = { step: 0.5, cols: 10, w: 192, h: 108 } as const;
@@ -32,4 +34,6 @@ export const EVENT_MERGE_WINDOW_S = 300;
 /** Limits on a drawn restricted area. */
 export const ZONE_LIMITS = { minPoints: 3, maxPoints: 40, maxName: 60 } as const;
 
+/** Tracked objects that count as vehicles for walkway areas. */
+export const VEHICLES: readonly TrackedObject[] = ['car', 'motorcycle'];
 

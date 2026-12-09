@@ -4,15 +4,17 @@ import type { PackEventType, PackVideo, PackZoneKind } from './packs';
 import type { Severity } from './triage';
 
 export type Gear = 'helmet' | 'vest' | 'gloves' | 'hairnet' | 'mask';
-/** Objects tracked beside people, from the same COCO detector pass (FR-B1). No rule uses them yet.
-    Keep in step with OBJECTS in vision-service/pipeline.py. */
+/** Objects tracked beside people, from the same COCO detector pass (FR-B1). Vehicles raise walkway events (rules.ts);
+    packs may use the rest. Keep in step with OBJECTS in vision-service/pipeline.py. */
 export type TrackedObject = 'car' | 'motorcycle' | 'bottle';
-/** What a drawn area is (FR-B2). The core knows `restricted` (anyone walking in is an event); packs add more
-    (packs.ts). How each kind is labelled and what it raises is in labels.ts (zoneKindDef). */
-export type CoreZoneKind = 'restricted';
+/** What a drawn area is (FR-B2). The core knows `restricted` (anyone walking in is an event) and `walkway` (a vehicle
+    driving in is an event); packs add more (packs.ts). How each kind is labelled and what it raises is in labels.ts
+    (zoneKindDef). */
+export type CoreZoneKind = 'restricted' | 'walkway';
 export type ZoneKind = CoreZoneKind | PackZoneKind;
-/** Event types the core rules raise; packs add theirs (packs.ts). Labels and severities are in labels.ts (eventDef). */
-export type CoreEventType = 'restricted_zone_entry' | 'possible_missing_ppe';
+/** Event types the core rules raise; packs add theirs (packs.ts). Labels and severities are in labels.ts (eventDef).
+    Append only: the order sets training class ids (training.ts). */
+export type CoreEventType = 'restricted_zone_entry' | 'possible_missing_ppe' | 'vehicle_in_walkway';
 export type EventType = CoreEventType | PackEventType;
 /** How much a camera's site raises or lowers its events' priority (FR-C3); factors in triage.ts. */
 export type SiteRisk = 'low' | 'normal' | 'high';

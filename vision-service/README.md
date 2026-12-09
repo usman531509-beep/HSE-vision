@@ -17,7 +17,9 @@ Besides people, the same YOLO pass (COCO classes, `pipeline.OBJECTS`) finds **ca
 for more classes costs almost nothing: the network scores every class anyway. They are tracked like people, cleaned
 the same way (flicker and weak tracks dropped) and returned as `objects` in every result, upload or live clip:
 `{fps, w, h, classes, frames: [[seconds, [[number, x, y, w, h, conf, class], ...]], ...]}`. The live view boxes them in
-blue and lists them under the picture. No rule uses them yet, so they raise no events.
+blue and lists them under the picture. The web app's rules use them: a car or motorcycle in a **Walkway** area is a
+*Vehicle in walkway* event, and (station pack) a bottle held at a **Pump island** is a *Bottle at a pump* event, which
+starts in shadow mode because the COCO bottle class is unreliable at CCTV distance.
 
 **Rickshaws are not available yet:** COCO has no rickshaw class, so they need a model trained on labelled site footage.
 

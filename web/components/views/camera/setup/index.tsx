@@ -8,6 +8,7 @@ import { BigStat } from '../../../figures';
 import { btn, Card, Chip, Foot, Icon, link, PageHead, Panel, Table } from '../../../ui';
 import { UploadButton } from '../upload-button';
 import { CameraForm } from './camera-form';
+import { CameraPicker } from './camera-picker';
 import { RulesCard } from './rules-card';
 import { VideosCard } from './videos-card';
 import { ZoneEditor } from './zone-editor';
@@ -27,6 +28,7 @@ export function CameraSetupView() {
         tools={
           <>
             <Link href="/camera" className={link}>← Back to camera analysis</Link>
+            <CameraPicker />
             <button type="button" className={btn('dark')} disabled={adding} onClick={() => { setAdding(true); void addCamera().finally(() => setAdding(false)); }} data-tour="setup-add"><Icon name="plus" />Add camera</button>
           </>
         }
@@ -55,7 +57,7 @@ export function CameraSetupView() {
 function CamerasCard() {
   const { cameras, zones, videos, camId, selectCamera } = useCamera();
   return (
-    <Card tour="setup-cameras" title="Cameras" sub="Pick a camera to edit it. Connect its live picture from a DVR/NVR channel or OBS in Camera details.">
+    <Card tour="setup-cameras" title="Cameras" sub="All cameras at a glance. Pick one here or with the Camera menu at the top to edit it.">
       <Table head={['Camera', 'Area', 'Video', 'Areas', 'Gear checked', 'Status', '']}>
         {cameras.map((c) => {
           const vids = videos.filter((v) => v.cameraId === c.id);

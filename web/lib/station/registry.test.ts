@@ -27,7 +27,7 @@ describe('station pack registry', () => {
     const m = await load(undefined);
     expect(m.PACKS.map((p) => p.id)).toEqual(['station']);
     expect(m.EVENT_TYPES).toEqual(expect.arrayContaining(['restricted_zone_entry', 'smoking', 'tank_area_entry']));
-    expect(m.ZONE_KINDS).toEqual(['restricted', 'tank_area', 'generator', 'decant', 'pump_island']);
+    expect(m.ZONE_KINDS).toEqual(['restricted', 'walkway', 'tank_area', 'generator', 'decant', 'pump_island']);
     expect(m.buildEvents(video, camera, []).map((e) => e.id)).toEqual(['live-0000abcd:sop:smoking:0']);
     expect(m.PACK_RESULT_KEYS).toEqual(['sop']);
     expect(m.packResults({ sop: video.sop, gear: {} })).toEqual({ sop: video.sop });
@@ -37,9 +37,9 @@ describe('station pack registry', () => {
   it('when off: lists only core types and kinds, raises no SOP events and drops SOP results', async () => {
     const m = await load('off');
     expect(m.PACKS).toEqual([]);
-    expect(m.EVENT_TYPES).toEqual(['restricted_zone_entry', 'possible_missing_ppe']);
+    expect(m.EVENT_TYPES).toEqual(['restricted_zone_entry', 'possible_missing_ppe', 'vehicle_in_walkway']);
     expect(m.EVENT_GROUPS).toEqual([]);
-    expect(m.ZONE_KINDS).toEqual(['restricted']);
+    expect(m.ZONE_KINDS).toEqual(['restricted', 'walkway']);
     expect(m.buildEvents(video, camera, [])).toEqual([]);
     expect(m.PACK_RESULT_KEYS).toEqual([]);
     expect(m.packResults({ sop: video.sop })).toEqual({});

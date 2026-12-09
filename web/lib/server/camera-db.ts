@@ -3,7 +3,7 @@
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { DEMO } from '../camera/demo';
+import { DEMO, LATER_SAMPLES, SAMPLE_VERSION } from '../camera/demo';
 import { EVENT_MERGE_WINDOW_S } from '../camera/constants';
 import { mergeRepeats, type Occurrence } from '../camera/merge';
 import { buildEvents } from '../camera/rules';
@@ -56,10 +56,10 @@ const WANT_READ_ONLY = process.env.CAMERA_STORAGE ? process.env.CAMERA_STORAGE =
 
 // One connection per server process; dev hot reloads reuse it instead of opening a new one each time.
 // Rename the key whenever the stored shape changes, or a running dev server would hand back the old object.
-const holder = globalThis as unknown as { cameraStoreV10?: { conn: DatabaseSync; readOnly: boolean } };
+const holder = globalThis as unknown as { cameraStoreV11?: { conn: DatabaseSync; readOnly: boolean } };
 
 function open(): { conn: DatabaseSync; readOnly: boolean } {
-  if (holder.cameraStoreV10) return holder.cameraStoreV10;
+  if (holder.cameraStoreV11) return holder.cameraStoreV11;
   let conn: DatabaseSync;
   let readOnly = WANT_READ_ONLY;
   try {
@@ -77,10 +77,11 @@ function open(): { conn: DatabaseSync; readOnly: boolean } {
   if (n === 0) seed(conn);
   else upgrade(conn);
   addPackColumns(conn);
+  addLaterSamples(conn);
   // Events are derived data: rebuilding them on start keeps them in step after any rules-code change.
   refreshEvents(conn, {});
-  holder.cameraStoreV10 = { conn, readOnly };
-  return holder.cameraStoreV10;
+  holder.cameraStoreV11 = { conn, readOnly };
+  return holder.cameraStoreV11;
 }
 
 /** Brings a database made by an older version up to date. */
@@ -118,15 +119,39 @@ export const cameraDb = db;
 export const isReadOnly = (): boolean => open().readOnly;
 
 function seed(conn: DatabaseSync): void {
-  const now = new Date().toISOString();
   inTransaction(conn, () => {
-    DEMO.cameras.forEach((c, i) => insertCamera(conn, c, i));
-    DEMO.zones.forEach((z) => insertZone(conn, z));
-    DEMO.videos.forEach((v) => conn.prepare(
-      `INSERT INTO videos (id, camera_id, file_name, src, poster, sprite, recorded_at, duration_s, fps, status, progress, tracks, gear, credit, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    DEMO.cameras.forEach((c) => insertSample(conn, c.id));
+    conn.exec(`PRAGMA user_version = ${SAMPLE_VERSION}`);
+  });
+}
+
+/** One sample camera with its areas and videos, placed after the cameras already there. */
+function insertSample(conn: DatabaseSync, cameraId: string): void {
+  const camera = DEMO.cameras.find((c) => c.id === cameraId);
+  if (!camera) return;
+  const { sort } = conn.prepare('SELECT COALESCE(MAX(sort), -1) + 1 AS sort FROM cameras').get() as { sort: number };
+  const now = new Date().toISOString();
+  insertCamera(conn, camera, sort);
+  DEMO.zones.filter((z) => z.cameraId === cameraId).forEach((z) => insertZone(conn, z));
+  for (const v of DEMO.videos.filter((x) => x.cameraId === cameraId)) {
+    conn.prepare(
+      `INSERT INTO videos (id, camera_id, file_name, src, poster, sprite, recorded_at, duration_s, fps, status, progress, tracks, objects, gear, credit, created_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     ).run(v.id, v.cameraId, v.fileName, v.src, v.poster ?? null, v.sprite ?? null, v.recordedAt, v.durationS, v.fps, v.status, 0,
-      JSON.stringify(v.tracks), JSON.stringify(v.gear), v.credit ?? null, now));
+      JSON.stringify(v.tracks), v.objects ? JSON.stringify(v.objects) : null, JSON.stringify(v.gear), v.credit ?? null, now);
+  }
+}
+
+/** Sample cameras added since this database was seeded, each once: user_version records the samples it has had, so a
+    sample someone deleted is not brought back. A camera of the same id made by hand is left alone. */
+function addLaterSamples(conn: DatabaseSync): void {
+  const { user_version: had } = conn.prepare('PRAGMA user_version').get() as { user_version: number };
+  if (had >= SAMPLE_VERSION) return;
+  inTransaction(conn, () => {
+    for (const s of LATER_SAMPLES.filter((x) => x.version > had)) {
+      if (!conn.prepare('SELECT 1 FROM cameras WHERE id = ?').get(s.cameraId)) insertSample(conn, s.cameraId);
+    }
+    conn.exec(`PRAGMA user_version = ${SAMPLE_VERSION}`);
   });
 }
 

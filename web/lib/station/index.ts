@@ -2,7 +2,7 @@
    lib/camera/packs.ts (switch: NEXT_PUBLIC_STATION_PACK=off). Kept apart so it can become its own project. */
 import type { CameraPack } from '../camera/pack';
 import { STATION_EVENTS, STATION_ZONE_KINDS } from './labels';
-import { sopEvents, zoneContext } from './rules';
+import { stationEvents, zoneContext } from './rules';
 import type { StationEventType, StationZoneKind } from './types';
 
 export type { StationTypes } from './types';
@@ -12,7 +12,7 @@ export const station: CameraPack<StationEventType, StationZoneKind> = {
   events: STATION_EVENTS,
   zoneKinds: STATION_ZONE_KINDS,
   resultKeys: ['sop'],
-  eventsFromVideo: sopEvents,
+  eventsFromVideo: stationEvents,
   zoneContext,
   nothingFound: (video) => (video.sop?.checked.length ? 'no station SOP rule was broken' : undefined),
 };

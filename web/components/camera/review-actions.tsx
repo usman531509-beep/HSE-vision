@@ -7,8 +7,8 @@ import { fmtTime } from '@/lib/camera/geometry';
 import { eventDef, EVENT_TYPES, REJECT_REASONS, REVIEW } from '@/lib/camera/labels';
 import type { CameraEvent, EventType, ReviewRecord } from '@/lib/camera/types';
 import { useCamera } from './state';
-import { btn, Chip, cx, link, meta } from '../ui';
-import { field, fieldLabel } from './fields';
+import { btn, Chip, link, meta } from '../ui';
+import { Select } from '../select';
 
 
 export function ReviewActions({ event }: { event: CameraEvent }) {
@@ -27,23 +27,19 @@ export function ReviewActions({ event }: { event: CameraEvent }) {
       {event.review === 'needs_review' ? (
         mode === 'reject' ? (
           <div className="flex flex-wrap items-end gap-2">
-            <label className="flex min-w-[200px] flex-1 flex-col gap-1">
-              <span className={fieldLabel}>Why reject?</span>
-              <select className={cx(field, 'h-9')} value={reason} onChange={(e) => setReason(e.target.value)}>
-                {REJECT_REASONS.map((r) => <option key={r}>{r}</option>)}
-              </select>
-            </label>
+            <Select
+              label="Why reject?" size="sm" className="min-w-50 flex-1" value={reason} onChange={setReason}
+              options={REJECT_REASONS.map((r) => [r, r] as const)}
+            />
             <button type="button" className={btn('dark', 'sm')} onClick={() => decide({ review: 'false_alarm', reason })}>Reject</button>
             <button type="button" className={btn('light', 'sm')} onClick={() => setMode('none')}>Cancel</button>
           </div>
         ) : mode === 'merge' ? (
           <div className="flex flex-wrap items-end gap-2">
-            <label className="flex min-w-[220px] flex-1 flex-col gap-1">
-              <span className={fieldLabel}>Same as which event?</span>
-              <select className={cx(field, 'h-9')} value={into} onChange={(e) => setInto(e.target.value)}>
-                {targets.map((e) => <option key={e.id} value={e.id}>{eventDef(e.type).label} · {fmtTime(e.t)} · {e.videoId}</option>)}
-              </select>
-            </label>
+            <Select
+              label="Same as which event?" size="sm" className="min-w-55 flex-1" value={into} onChange={setInto}
+              options={targets.map((e) => [e.id, `${eventDef(e.type).label} · ${fmtTime(e.t)} · ${e.videoId}`] as const)}
+            />
             <button type="button" className={btn('dark', 'sm')} disabled={!into} onClick={() => decide({ review: 'merged', mergedInto: into })}>Merge</button>
             <button type="button" className={btn('light', 'sm')} onClick={() => setMode('none')}>Cancel</button>
           </div>
@@ -64,18 +60,11 @@ export function ReviewActions({ event }: { event: CameraEvent }) {
         </div>
       )}
 
-      <label className="flex items-center gap-2">
-        <span className={cx(fieldLabel, 'flex-none')}>Reclassify as</span>
-        <select
-          className={cx(field, 'h-9 max-w-[260px]')} value={event.type}
-          onChange={(e) => {
-            const to = e.target.value as EventType;
-            review(event.id, { review: event.review, reason: event.reason, mergedInto: event.mergedInto, reclass: to === detected ? undefined : to });
-          }}
-        >
-          {EVENT_TYPES.map((t) => <option key={t} value={t}>{eventDef(t).label}{t === detected ? ' (detected)' : ''}</option>)}
-        </select>
-      </label>
+      <Select
+        label="Reclassify as" layout="inline" size="sm" className="max-w-90" value={event.type}
+        onChange={(to: EventType) => review(event.id, { review: event.review, reason: event.reason, mergedInto: event.mergedInto, reclass: to === detected ? undefined : to })}
+        options={EVENT_TYPES.map((t) => [t, `${eventDef(t).label}${t === detected ? ' (detected)' : ''}`] as const)}
+      />
     </div>
   );
 }

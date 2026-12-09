@@ -7,7 +7,8 @@ export type SopRule = 'tanker_moved' | 'no_extinguisher' | 'no_attendant' | 'no_
 /** Station area kinds (FR-B2). tank_area and generator raise an event when a person walks in; decant (the tanker
     unloading bay) and pump_island only add context to events inside them. */
 export type StationZoneKind = 'decant' | 'pump_island' | 'tank_area' | 'generator';
-export type StationEventType = SopRule | 'tank_area_entry' | 'generator_entry';
+/** bottle_at_pump: a bottle held at a pump island, where fuel must not be sold into loose containers. */
+export type StationEventType = SopRule | 'tank_area_entry' | 'generator_entry' | 'bottle_at_pump';
 
 /** A broken SOP rule the vision service confirmed (it lasted the rule's minimum time). */
 export interface SopFinding {
