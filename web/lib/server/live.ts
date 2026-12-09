@@ -3,6 +3,7 @@
 import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { SPRITE } from '../camera/constants';
+import { isStreamFailure, type StreamFailure } from '../camera/stream-failures';
 import type { Camera, GearCheck, LiveStatus, ObjectTracks, Outage, Tracks } from '../camera/types';
 import { assetUrl, uploadDir } from './analysis';
 import { countEvents, deleteVideo, getVideo, insertVideo, updateVideo, UPLOAD_DIR } from './camera-db';
@@ -38,16 +39,26 @@ export async function syncStream(camera: Camera, origin: string): Promise<string
   }
 }
 
-/** Connects to an address once and reads one picture, without saving anything. */
-export async function testStream(url: string): Promise<{ ok: true; width: number; height: number } | { ok: false; error: string }> {
+export type StreamTest =
+  | { ok: true; width: number; height: number; /** One picture from the camera, as a data: URL. */ preview: string }
+  | { ok: false; reason: StreamFailure }
+  | { ok: false; error: string };
+
+/** Connects to an address once and reads one picture, without saving anything. A connection problem comes back as a
+    reason code (stream-failures.ts words it); anything else as a message. */
+export async function testStream(url: string): Promise<StreamTest> {
   try {
     const res = await service('/streams/test', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }), timeoutMs: 30_000,
     });
     if (!res.ok) return { ok: false, error: await serviceError(res, 'The camera could not be reached.') };
-    const { width, height } = (await res.json()) as { width: number; height: number };
-    return { ok: true, width, height };
-  } catch {
+    const body = (await res.json()) as { ok: boolean; width?: number; height?: number; preview?: string; reason?: unknown };
+    if (body.ok && body.width && body.height && body.preview) {
+      return { ok: true, width: body.width, height: body.height, preview: `data:image/jpeg;base64,${body.preview}` };
+    }
+    return { ok: false, reason: isStreamFailure(body.reason) ? body.reason : 'failed' };
+  } catch (err) {
+    console.error('[camera] stream test failed:', err);
     return { ok: false, error: SERVICE_DOWN };
   }
 }

@@ -27,6 +27,7 @@ import live
 import outages
 import packs
 import pipeline
+import probe
 
 log = logging.getLogger("vision")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -202,10 +203,14 @@ class TestIn(BaseModel):
 
 @app.post("/streams/test")
 def test_stream(body: TestIn) -> dict:
+    """One picture from an address, for camera setup: `{ok, width, height, preview}` (base64 JPEG), or `{ok: false,
+    reason}` with a code the web app words for the user (probe.py)."""
+    if not live.URL_PATTERN.match(body.url):
+        raise HTTPException(400, live.BAD_ADDRESS)
     try:
-        return live.test(body.url)
-    except live.StreamError as err:
-        raise HTTPException(400, str(err)) from None
+        return probe.snapshot(body.url)
+    except probe.ProbeError as err:
+        raise HTTPException(503, str(err)) from None
 
 
 @app.put("/streams/{camera_id}")

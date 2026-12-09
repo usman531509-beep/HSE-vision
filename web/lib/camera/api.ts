@@ -57,7 +57,7 @@ export const cameraApi = {
     return call<Video>('/api/videos', { method: 'POST', body: form });
   },
   status: (id: string) => call<Video>(`/api/videos/${at(id)}/status`),
-  testStream: (url: string, cameraId: string) => call<{ width: number; height: number }>('/api/streams/test', json('POST', { url, cameraId })),
+  testStream: (url: string, cameraId: string) => call<{ width: number; height: number; preview: string }>('/api/streams/test', json('POST', { url, cameraId })),
   /** ONVIF cameras, DVRs and NVRs on the analysis computer's network (FR-A1); takes about 3 s. */
   discover: () => call<DiscoveredCamera[]>('/api/streams/discover'),
   liveStatus: (cameraId: string) => call<LiveStatus>(`/api/cameras/${at(cameraId)}/live`),

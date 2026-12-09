@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { discoveredLabel, parseDiscovery } from './discovery';
+import { discoveredLabel, guessBrand, parseDiscovery } from './discovery';
 
 describe('parseDiscovery', () => {
   it('keeps valid devices, one per IP, in IP order', () => {
@@ -31,5 +31,16 @@ describe('discoveredLabel', () => {
   it('names a device by its name and model, else its address', () => {
     expect(discoveredLabel({ ip: '10.0.0.2', xaddrs: [], name: 'Gate', hardware: 'DS-2CD2143' })).toBe('Gate · DS-2CD2143 (10.0.0.2)');
     expect(discoveredLabel({ ip: '10.0.0.2', xaddrs: [], name: null, hardware: null })).toBe('10.0.0.2');
+  });
+});
+
+describe('guessBrand', () => {
+  const device = (name: string | null, hardware: string | null) => ({ ip: '10.0.0.2', xaddrs: [], name, hardware });
+  it('recognises the make from the name or the model', () => {
+    expect(guessBrand(device('HIKVISION DS-7608', 'DS-7608NI-K2'))).toBe('hikvision');
+    expect(guessBrand(device(null, 'DS-2CD2143G2-I'))).toBe('hikvision');
+    expect(guessBrand(device('CP PLUS NVR', null))).toBe('dahua');
+    expect(guessBrand(device('Gate', 'DH-IPC-HFW2431S'))).toBe('dahua');
+    expect(guessBrand(device('Gate', 'IPC-1234'))).toBeNull();
   });
 });

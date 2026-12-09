@@ -129,20 +129,6 @@ def open_capture(url: str):
     return _Prefetched(cap, got[0][1])
 
 
-def test(url: str) -> dict:
-    """Asks the stream for its picture size, for the "Test connection" button."""
-    if not URL_PATTERN.match(url):
-        raise StreamError(BAD_ADDRESS)
-    probe = ["ffprobe", "-v", "error", "-rtsp_transport", "tcp", url, "-select_streams", "v:0",
-             "-show_entries", "stream=width,height", "-of", "csv=p=0"]
-    try:
-        out = subprocess.run(probe, capture_output=True, text=True, timeout=OPEN_TIMEOUT_S).stdout.strip()
-        w, h = (int(v) for v in out.splitlines()[0].split(",")[:2])
-    except (subprocess.TimeoutExpired, ValueError, IndexError, FileNotFoundError):
-        raise StreamError(CONNECT_FAILED) from None
-    return {"ok": True, "width": w, "height": h}
-
-
 PERSON_COLOR = (119, 200, 53)
 OBJECT_COLOR = (230, 170, 60)   # BGR blue: objects are context, kept apart from people at a glance
 

@@ -57,10 +57,10 @@ const WANT_READ_ONLY = process.env.CAMERA_STORAGE ? process.env.CAMERA_STORAGE =
 
 // One connection per server process; dev hot reloads reuse it instead of opening a new one each time.
 // Rename the key whenever the stored shape changes, or a running dev server would hand back the old object.
-const holder = globalThis as unknown as { cameraStoreV11?: { conn: DatabaseSync; readOnly: boolean } };
+const holder = globalThis as unknown as { cameraStoreV12?: { conn: DatabaseSync; readOnly: boolean } };
 
 function open(): { conn: DatabaseSync; readOnly: boolean } {
-  if (holder.cameraStoreV11) return holder.cameraStoreV11;
+  if (holder.cameraStoreV12) return holder.cameraStoreV12;
   let conn: DatabaseSync;
   let readOnly = WANT_READ_ONLY;
   try {
@@ -81,8 +81,8 @@ function open(): { conn: DatabaseSync; readOnly: boolean } {
   addLaterSamples(conn);
   // Events are derived data: rebuilding them on start keeps them in step after any rules-code change.
   refreshEvents(conn, {});
-  holder.cameraStoreV11 = { conn, readOnly };
-  return holder.cameraStoreV11;
+  holder.cameraStoreV12 = { conn, readOnly };
+  return holder.cameraStoreV12;
 }
 
 /** Brings a database made by an older version up to date. */

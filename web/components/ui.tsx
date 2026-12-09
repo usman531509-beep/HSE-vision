@@ -1,8 +1,8 @@
 /* Shared building blocks: icons, status words, cell bars, cards, KPI strip, tables. */
 import type { ReactNode } from 'react';
 import {
-  Activity, ArrowRight, Bell, Camera, CircleHelp, ChartColumn, Check, ChevronDown, Clock, Download, Eye, Factory, FileText, Files, GraduationCap,
-  History, LayoutGrid, List, Lock, Menu, Mic, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, RotateCw, Search, ShieldCheck, SquareCheckBig, Thermometer, TriangleAlert, Undo2, Upload, X,
+  Activity, ArrowRight, Bell, Camera, CircleHelp, ChartColumn, Check, ChevronDown, Clock, Copy, Download, Eye, EyeOff, Factory, FileText, Files, GraduationCap,
+  History, LayoutGrid, Link, List, Lock, Menu, Mic, Monitor, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, RotateCw, Search, ShieldCheck, SquareCheckBig, Thermometer, TriangleAlert, Undo2, Upload, X,
   type LucideIcon,
 } from 'lucide-react';
 import type { CheckState, Sev, Tone } from '@/lib/data';
@@ -19,6 +19,7 @@ const ICON = {
   activity: Activity, help: CircleHelp, refresh: RefreshCw, download: Download, file: FileText, camera: Camera,
   play: Play, pause: Pause, back: RotateCcw, forward: RotateCw, undo: Undo2, upload: Upload,
   mic: Mic, files: Files, history: History, pencil: Pencil, chevron: ChevronDown,
+  copy: Copy, eyeOff: EyeOff, link: Link, monitor: Monitor,
 } satisfies Record<string, LucideIcon>;
 export type IconName = keyof typeof ICON;
 

@@ -4,11 +4,13 @@ import { useState, type FormEvent } from 'react';
 import { CHECK_FPS, CONFIRM_OPTIONS } from '@/lib/camera/constants';
 import { GEAR_LABEL, GEARS, MODEL_GEAR } from '@/lib/camera/labels';
 import { SITE_RISK, SITE_RISKS } from '@/lib/camera/triage';
+import { maskStreamUrl } from '@/lib/camera/stream';
 import type { Camera, Gear } from '@/lib/camera/types';
 import { useCamera } from '../../../camera/state';
 import { useConfirm } from '../../../confirm';
 import { btn, Card, cx, Icon, meta, segBtn, segWrap } from '../../../ui';
 import { field, fieldLabel } from '@/components/camera/fields';
+import { LiveConnection } from './live-connection';
 import { SourceField } from './source-field';
 
 const RATES = Array.from({ length: CHECK_FPS.max - CHECK_FPS.min + 1 }, (_, i) => CHECK_FPS.min + i);
@@ -20,7 +22,9 @@ export function CameraForm({ camera }: { camera: Camera }) {
   const [saved, setSaved] = useState(false);
   const [sourceError, setSourceError] = useState<string | null>(null);
   const [resetKey, setResetKey] = useState(0);   // remounts the source field on Reset, so its inputs reset too
-  const dirty = JSON.stringify(draft) !== JSON.stringify(camera);
+  const sameSource = draft.streamUrl === camera.streamUrl;
+  // Field by field: the saved camera's keys may come back in another order.
+  const dirty = (Object.keys(camera) as (keyof Camera)[]).some((k) => JSON.stringify(draft[k]) !== JSON.stringify(camera[k]));
   const edit = (u: Partial<Camera>): void => { setDraft((d) => ({ ...d, ...u })); setSaved(false); };
   const toggleGear = (g: Gear): void => edit({ requiredGear: draft.requiredGear.includes(g) ? draft.requiredGear.filter((x) => x !== g) : [...draft.requiredGear, g] });
 
@@ -28,9 +32,14 @@ export function CameraForm({ camera }: { camera: Camera }) {
   const submit = async (e: FormEvent): Promise<void> => {
     e.preventDefault();
     setSaving(true);
-    const ok = await saveCamera({ ...draft, name: draft.name.trim() || camera.name, area: draft.area.trim(), streamUrl: draft.streamUrl.trim() });
+    const next = { ...draft, name: draft.name.trim() || camera.name, area: draft.area.trim(), streamUrl: draft.streamUrl.trim() };
+    const ok = await saveCamera(next);
     setSaving(false);
-    if (ok) setSaved(true);
+    if (!ok) return;
+    // The saved camera comes back with its password masked: hold the draft the same way, so a password typed again
+    // later still counts as a change.
+    setDraft({ ...next, streamUrl: maskStreamUrl(next.streamUrl) });
+    setSaved(true);
   };
 
   return (
@@ -45,6 +54,7 @@ export function CameraForm({ camera }: { camera: Camera }) {
           <input className={field} value={draft.area} placeholder="For example Zone 4 · packing" onChange={(e) => edit({ area: e.target.value })} />
         </label>
         <SourceField key={resetKey} cameraId={camera.id} value={draft.streamUrl} onChange={(streamUrl, problem) => { edit({ streamUrl }); setSourceError(problem); }} />
+        {camera.streamUrl && sameSource ? <LiveConnection key={camera.streamUrl} cameraId={camera.id} /> : null}
 
         {draft.streamUrl ? (
           <div className="flex flex-col gap-1.5">
@@ -100,7 +110,7 @@ export function CameraForm({ camera }: { camera: Camera }) {
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <span className={cx(meta, 'mr-auto')} role="status">{saved && !dirty ? 'Saved. Camera analysis now uses these rules.' : dirty ? 'Unsaved changes' : ''}</span>
+          <span className={cx(meta, 'mr-auto')} role="status">{saved && !dirty ? (camera.streamUrl ? 'Saved. The live status is shown above.' : 'Saved. Camera analysis now uses these rules.') : dirty ? sourceError ?? 'Unsaved changes' : ''}</span>
           <button type="button" className={btn('light')} disabled={!dirty} onClick={() => { setDraft(camera); setSaved(false); setSourceError(null); setResetKey((k) => k + 1); }}>Reset</button>
           <button type="submit" className={btn('dark')} disabled={!dirty || saving || !!sourceError}>{saving ? 'Saving…' : 'Save camera'}</button>
         </div>

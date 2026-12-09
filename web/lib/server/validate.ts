@@ -46,10 +46,7 @@ export function parseStreamUrl(raw: unknown): Parsed<string> {
   const url = typeof raw === 'string' ? raw.trim() : '';
   if (!url) return { ok: true, value: '' };
   if (url.length > STREAM.maxLength || !STREAM.pattern.test(url)) return fail(STREAM.problem);
-  // Only the two supported sources; anything else (a typed address, a webcam) is refused.
-  const source = parseStreamSource(url);
-  if (source.kind === 'none') return fail(STREAM.problem);
-  const missing = sourceProblem(source);
+  const missing = sourceProblem(parseStreamSource(url));
   return missing ? fail(missing) : { ok: true, value: url };
 }
 

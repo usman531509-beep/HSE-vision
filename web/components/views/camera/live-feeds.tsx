@@ -4,47 +4,14 @@
    whether analysis is running.
    Clips with events are saved as videos, so their events show under Recorded analysis like any upload. */
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { cameraApi } from '@/lib/camera/api';
-import { STREAM } from '@/lib/camera/constants';
-import type { Camera, LiveStatus } from '@/lib/camera/types';
-import type { Tone } from '@/lib/data';
+import type { Camera } from '@/lib/camera/types';
+import { LIVE_STATE, useLiveStatus } from '../../camera/live-status';
 import { useCamera } from '../../camera/state';
 import { btn, Card, Chip, cx, Icon, meta } from '../../ui';
 import { LivePanel } from './live-panel';
 import { OutageLog } from './outage-log';
-
-const STATE: Record<LiveStatus['state'], { label: string; tone: Tone }> = {
-  live: { label: 'Live', tone: 'low' },
-  connecting: { label: 'Connecting', tone: 'watch' },
-  error: { label: 'Problem', tone: 'act' },
-  off: { label: 'Not running', tone: 'off' },
-  stopped: { label: 'Stopped', tone: 'off' },
-};
-
-/** Polls one camera's live status; calls onClip when the service has sent a new clip. */
-function useLiveStatus(cameraId: string, onClip: () => void): LiveStatus | null {
-  const [status, setStatus] = useState<LiveStatus | null>(null);
-  const lastClip = useRef<string | null>(null);
-  const clipRef = useRef(onClip);
-  useEffect(() => { clipRef.current = onClip; });
-
-  useEffect(() => {
-    let stopped = false;
-    const poll = () => cameraApi.liveStatus(cameraId)
-      .then((s) => {
-        if (stopped) return;
-        setStatus(s);
-        if (s.lastClipAt && lastClip.current && s.lastClipAt !== lastClip.current) clipRef.current();
-        lastClip.current = s.lastClipAt;
-      })
-      .catch((err: Error) => { if (!stopped) setStatus({ state: 'error', error: err.message, people: 0, objects: {}, checkFps: 0, fps: 0, clipsSent: 0, lastClipAt: null, clipsWaiting: 0, downSince: null, outagesLastDay: 0 }); });
-    void poll();
-    const timer = setInterval(poll, STREAM.pollMs);
-    return () => { stopped = true; clearInterval(timer); };
-  }, [cameraId]);
-  return status;
-}
 
 function LiveTile({ camera, onOpen }: { camera: Camera; onOpen: (cameraId: string) => void }) {
   const { reload, events } = useCamera();
@@ -56,7 +23,7 @@ function LiveTile({ camera, onOpen }: { camera: Camera; onOpen: (cameraId: strin
   useEffect(() => { if (live) setBroken(false); }, [live]);
   const liveEvents = events.filter((e) => e.cameraId === camera.id && e.videoId.startsWith('live-'));
   const open = liveEvents.filter((e) => e.review === 'needs_review').length;
-  const st = STATE[status?.state ?? 'connecting'];
+  const st = LIVE_STATE[status?.state ?? 'connecting'];
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -118,7 +85,7 @@ export function LiveFeedsCard({ onOpen }: { onOpen: (cameraId: string) => void }
           {connected.map((c) => <LiveTile key={`${c.id}:${c.streamUrl}`} camera={c} onOpen={onOpen} />)}
         </div>
       ) : (
-        <p className={meta}>Open Camera setup, pick a camera and connect its live picture: a DVR/NVR channel, or OBS.</p>
+        <p className={meta}>Open Camera setup, pick a camera and choose where its live picture comes from. The setup walks you through it and shows the picture before you save.</p>
       )}
     </Card>
   );

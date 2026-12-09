@@ -42,7 +42,7 @@ export const VEHICLES: readonly TrackedObject[] = ['car', 'motorcycle'];
 export const STREAM = {
   pattern: /^rtsp:\/\/\S+$/,
   maxLength: 500,
-  problem: 'Connect a DVR/NVR channel or OBS.',
+  problem: 'Enter an rtsp:// address: a recorder or camera channel, or OBS.',
   /** How often the Live view checks each camera's status. */
   pollMs: 3000,
 } as const;

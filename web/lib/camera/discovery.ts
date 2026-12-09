@@ -1,5 +1,6 @@
 /* ONVIF camera discovery (FR-A1): the vision service's /discover answer, checked before it reaches a browser.
    The devices are whatever answered on the local network, so every field is checked and trimmed here. */
+import type { RecorderBrand } from './stream';
 import type { DiscoveredCamera } from './types';
 
 const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
@@ -28,4 +29,16 @@ export function parseDiscovery(body: unknown): DiscoveredCamera[] {
 export function discoveredLabel(d: DiscoveredCamera): string {
   const parts = [d.name, d.hardware && d.hardware !== d.name ? d.hardware : null].filter(Boolean);
   return parts.length ? `${parts.join(' · ')} (${d.ip})` : d.ip;
+}
+
+/** Makes recognised from a device's ONVIF name or model (Hikvision models start DS-, Dahua's DH-). */
+const MAKES: [RecorderBrand, RegExp][] = [
+  ['hikvision', /hikvision|hilook|hiwatch|annke|^i?ds-/i],
+  ['dahua', /dahua|cp ?plus|amcrest|lorex|^dh-/i],
+];
+
+/** The address scheme a found device most likely uses, so the user need not know its make; null when unknown. */
+export function guessBrand(d: DiscoveredCamera): RecorderBrand | null {
+  const names = [d.name, d.hardware].filter((v): v is string => !!v);
+  return MAKES.find(([, re]) => names.some((n) => re.test(n)))?.[0] ?? null;
 }
