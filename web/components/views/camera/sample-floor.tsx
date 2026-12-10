@@ -73,7 +73,7 @@ function CameraTile({ cam }: { cam: Cam }) {
 export function SampleFloor() {
   return (
     <>
-      <Card tour="camera" title="Camera wall" sub="Sample footage for the pilot preview, with example detection boxes.">
+      <Card tour="camera" title="Sample cameras" sub="Example footage for the pilot preview, with example detection boxes. Not live.">
         <div className="grid grid-cols-4 gap-3.5 max-nav:grid-cols-3 max-compact:grid-cols-2">
           {cams.map((c) => <CameraTile key={c.id} cam={c} />)}
         </div>

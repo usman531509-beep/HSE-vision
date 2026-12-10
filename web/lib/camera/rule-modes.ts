@@ -1,6 +1,7 @@
 /* FR-C4 shadow mode: each use case runs live (alerts, timers, incidents) or in shadow (recorded and reviewed only),
    so a new rule can prove its precision before anyone is alerted by it. Pure. */
 import { isAccepted } from './decisions';
+import { eventDef } from './labels';
 import type { CameraEvent, EventType, RuleMode } from './types';
 
 export const RULE_MODE: Record<RuleMode, { label: string; explain: string }> = {
@@ -11,8 +12,11 @@ export const RULE_MODES = Object.keys(RULE_MODE) as RuleMode[];
 
 export type RuleModes = Partial<Record<EventType, RuleMode>>;
 
-/** A use case is live unless someone put it in shadow. */
-export const modeOf = (modes: RuleModes, type: EventType): RuleMode => modes[type] ?? 'live';
+/** The mode a use case starts in: live, unless its type says its detector still has to prove itself. */
+export const defaultModeOf = (type: EventType): RuleMode => eventDef(type).defaultMode ?? 'live';
+
+/** A use case's mode: what someone set, else its default. */
+export const modeOf = (modes: RuleModes, type: EventType): RuleMode => modes[type] ?? defaultModeOf(type);
 
 /** The rule that raised an event: what was detected, not what a reviewer reclassified it as. */
 export const ruleType = (e: Pick<CameraEvent, 'type' | 'detectedType'>): EventType => e.detectedType ?? e.type;
