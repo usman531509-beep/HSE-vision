@@ -205,7 +205,8 @@ interface LiveFields {
   gear: LiveGear[];
 }
 
-export interface LiveGear { person: number; worn: Gear[]; missing: Gear[] }
+/** `name`: as on the live picture: the area's name (P3, the same on every camera of the area) or "person 12". */
+export interface LiveGear { person: number; name: string; worn: Gear[]; missing: Gear[] }
 
 /** A camera, DVR or NVR that answered the ONVIF discovery probe (FR-A1). */
 export interface DiscoveredCamera {

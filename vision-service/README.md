@@ -149,7 +149,7 @@ machine with an NVIDIA GPU.
 ### Cameras of one area (multi-camera, doc 08)
 
 Cameras sent with the same `area` (the *Area* field in Camera setup) recognise the same person by appearance
-(`areas.py`, `reid.py`): the live picture says "person 2 - also CAM 03", and each clip's `result.json` has `people`,
+(`areas.py`, `reid.py`): the live picture names them the same on every camera of the area, e.g. "P3 - also CAM 03", and each clip's `result.json` has `people`,
 with the best crop of each of its people from the area's other cameras (`person-<n>-<k>.jpg` in the clip folder).
 The Re-ID model (reid-vit-tiny, Apache-2.0, ONNX, 22 MB) is downloaded on first use, pinned by revision and SHA-256.
 Embeddings stay in memory for `VISION_LINK_WINDOW_S` and are never written. Linking adds evidence only: it does not

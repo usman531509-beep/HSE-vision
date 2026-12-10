@@ -121,7 +121,9 @@ Defaults (`vision-service/areas.py`, overridable by environment variable): `VISI
 - **Area = link group.** Cameras whose *Area* field (Camera setup) is the same text are linked. A camera with no area
   is not linked and costs nothing extra.
 - **Live only.** Uploads are one camera with an unknown real time, so they are not linked.
-- **Live picture.** A person also seen on another camera of the area is labelled, e.g. "person 2 - also CAM 03".
+- **Live picture.** A person the area knows gets the area's name, the same on every camera of the area (P3), and the
+  cameras that saw them too: "P3 - no helmet, also CAM 03". The Safety gear list under the picture uses the same name.
+  People too small to describe keep the camera's own number ("person 12").
 - **Evidence.** Each live clip carries, for each of its people, the best crop from every *other* camera that saw the
   same person in the link window. The crops live in the clip's folder and go when the clip goes.
 - **Event detail** (Recorded analysis and Triage) shows "Seen on other cameras" with those crops, camera and time.

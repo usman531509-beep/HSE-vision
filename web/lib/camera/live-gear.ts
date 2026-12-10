@@ -9,6 +9,7 @@ export function parseLiveGear(raw: unknown): LiveGear[] {
   return raw.flatMap((r) => {
     const p = typeof r === 'object' && r !== null ? (r as Record<string, unknown>) : null;
     if (!p || !Number.isInteger(p.person)) return [];
-    return [{ person: p.person as number, worn: gearList(p.worn), missing: gearList(p.missing) }];
+    const name = typeof p.name === 'string' && p.name ? p.name.slice(0, 20) : `person ${p.person as number}`;
+    return [{ person: p.person as number, name, worn: gearList(p.worn), missing: gearList(p.missing) }];
   });
 }

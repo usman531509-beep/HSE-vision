@@ -136,21 +136,28 @@ PERSON_COLOR = (119, 200, 53)
 OBJECT_COLOR = (230, 170, 60)   # BGR blue: objects are context, kept apart from people at a glance
 
 
+LABEL_SCALE = 0.75
+
+
 def _box(view, x: int, y: int, w: int, h: int, label: str, color: tuple) -> None:
     cv2.rectangle(view, (x, y), (x + w, y + h), color, 2)
-    cv2.putText(view, label, (x + 3, y + 16) if y < 20 else (x, y - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1, cv2.LINE_AA)
+    # White text on a band of the box colour: the live picture is shown scaled down, where thin coloured text is lost.
+    (tw, th), base = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, LABEL_SCALE, 2)
+    top = y if y < th + base + 8 else y - th - base - 8
+    cv2.rectangle(view, (x - 1, top), (x + tw + 10, top + th + base + 8), color, cv2.FILLED)
+    cv2.putText(view, label, (x + 5, top + th + 4), cv2.FONT_HERSHEY_SIMPLEX, LABEL_SCALE, (255, 255, 255), 2, cv2.LINE_AA)
 
 
 MISSING_COLOR = (60, 60, 230)  # BGR red: a person the gear model says is missing something
 
 
-def _person_label(tid: int, gear: dict[str, bool], also: list[str] = ()) -> str:
+def _person_label(name: str, gear: dict[str, bool], also: list[str] = ()) -> str:
     notes = [f"no {g}" for g, seen in sorted(gear.items()) if not seen] + [f"also {c}" for c in also]
-    return f"person {tid}" + (f" - {', '.join(notes)}" if notes else "")
+    return name + (f" - {', '.join(notes)}" if notes else "")
 
 
 def _annotate(frame, boxes: list, objects: list, check: packs.Checker | None, gear: dict[int, dict[str, bool]],
-              also: dict[int, list[str]]) -> bytes:
+              names: dict[int, str], also: dict[int, list[str]]) -> bytes:
     """The live-view picture: frame with person and object boxes and the pack's latest finds, as JPEG. A person the
     gear model has decided is missing something is boxed red and named with what is missing; a person the area's other
     cameras saw too is named with them (areas.py)."""
@@ -161,7 +168,7 @@ def _annotate(frame, boxes: list, objects: list, check: packs.Checker | None, ge
         _box(view, x, y, w, h, f"{name} {tid}", OBJECT_COLOR)
     for tid, x, y, w, h, _ in boxes:
         worn = gear.get(tid, {})
-        _box(view, x, y, w, h, _person_label(tid, worn, also.get(tid, [])), MISSING_COLOR if False in worn.values() else PERSON_COLOR)
+        _box(view, x, y, w, h, _person_label(names.get(tid, f"person {tid}"), worn, also.get(tid, [])), MISSING_COLOR if False in worn.values() else PERSON_COLOR)
     return cv2.imencode(".jpg", view, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
 
 
@@ -283,7 +290,8 @@ class Status:
     down_since: str | None = None       # start of the outage going on now (outages.py), or None
     outages_last_day: int = 0
     pack: dict | None = None            # the pack's last check (Checker.snapshot), for the live view's side panel
-    # Gear verdicts so far for the people in view: [{"person": 3, "worn": ["vest"], "missing": ["helmet"]}]
+    # Gear verdicts so far for the people in view: [{"person": 3, "name": "P2", "worn": ["vest"], "missing": ["helmet"]}];
+    # name as on the live picture (Stream._name)
     gear: list[dict] | None = None
 
     def as_dict(self) -> dict:
@@ -371,7 +379,14 @@ class Stream:
     def view_jpeg(self, frame) -> bytes:
         link, boxes = self._link, self._boxes
         also = {tid: link.also_on(self.cfg.camera_id, self._tid_base + tid) for tid, *_ in boxes} if link else {}
-        return _annotate(pipeline.letterbox(frame), boxes, self._objects, self._check, self._gear, also)
+        names = {tid: self._name(tid) for tid, *_ in boxes}
+        return _annotate(pipeline.letterbox(frame), boxes, self._objects, self._check, self._gear, names, also)
+
+    def _name(self, tid: int) -> str:
+        """How a person is named on the live view: the area's name (P3, the same on every camera of the area) once the
+        linker knows them, else this camera's own tracker number."""
+        p = self._link.person_of(self.cfg.camera_id, self._tid_base + tid) if self._link else None
+        return f"P{p.label}" if p else f"person {tid}"
 
     def _offer(self, frame, boxes: list) -> None:
         """Hands the frame to the area linker, with this session's tracker ids."""
@@ -474,7 +489,7 @@ class Stream:
         self._gear = {tid: {**self._gear_before.get(tid, {}), **now.get(tid, {})} for tid in {*self._gear_before, *now}}
         in_view = sorted({tid for tid, *_ in boxes} & self._gear.keys())
         self.status.gear = [
-            {"person": tid, "worn": sorted(g for g, s in self._gear[tid].items() if s), "missing": sorted(g for g, s in self._gear[tid].items() if not s)}
+            {"person": tid, "name": self._name(tid), "worn": sorted(g for g, s in self._gear[tid].items() if s), "missing": sorted(g for g, s in self._gear[tid].items() if not s)}
             for tid in in_view
         ]
 
