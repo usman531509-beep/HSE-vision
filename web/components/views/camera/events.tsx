@@ -10,6 +10,7 @@ import { useCamera } from '../../camera/state';
 import { Card, Chip, cx, Filters, KV, meta, rowBase, rowBtn } from '../../ui';
 import { EventEvidence } from '@/components/camera/event-evidence';
 import { EventNote } from '@/components/camera/event-note';
+import { OtherViews } from '@/components/camera/other-views';
 import { ReviewActions } from '@/components/camera/review-actions';
 import { ShadowChip } from '@/components/camera/shadow-chip';
 
@@ -105,6 +106,7 @@ function Detail({ event, video }: { event: CameraEvent; video: Video }) {
         <KV k="Confidence" v={event.confidence.toFixed(2)} />
         {event.repeats > 1 ? <KV k="Seen" v={`${event.repeats} times within ${EVENT_MERGE_WINDOW_S / 60} min`} /> : null}
         <EventNote event={event} surface="bg-paper" />
+        <OtherViews event={event} video={video} surface="bg-paper" />
         <p className={cx(meta, 'mt-2')}>
           {eventDef(event.type).note ?? `person-${event.trackId} is a tracking number for this video only, not a name.`}
         </p>

@@ -33,6 +33,7 @@ Last updated: 2026-12-09.
 | Incidents (FR-D6) | Accepting or escalating a live event files one incident; undo removes it while still open | `web/lib/server/incidents.ts` |
 | Station pack | Petrol-station SOP checks (fire, smoking, spill, tanker moved, extinguisher, attendant, cones, vest near the tanker) kept apart from the core. Off with `NEXT_PUBLIC_STATION_PACK=off` (web) and `VISION_STATION=off` (service) | `web/lib/station`, `vision-service/station` |
 | Storage | SQLite through `/api/*` routes; read-only preview on Vercel | `web/lib/server` |
+| Multi-camera linking (doc 08, phase 1) | Live cameras with the same area recognise the same person by appearance (Re-ID). Live label "also CAM 03"; the event detail shows how the person looked on the other cameras. Evidence only, events unchanged | `vision-service/areas.py`, `components/camera/other-views.tsx` |
 | Sample data | Five sample cameras. CAM 21 *Vehicle ramp* shows *Vehicle in walkway* from real detector output (two cars drive into its Pedestrian lane) | `web/lib/camera/demo.ts` |
 
 ### Taken out (2026-12-07)
@@ -92,6 +93,10 @@ bringing it back into the app:
   only uploads exist: evidence is rebuilt from the uploaded video whenever it is missing.
 - Camera passwords were stored in plain text in the database and the service's `streams.json`; protect both, or move
   them to a secrets store.
+
+### 5b. Multi-camera, phases 2 and 3
+See `08_MULTI_CAMERA_TRACKING.md`: gear verdicts pooled across cameras and one event per person per area (after
+measuring phase 1 links on site footage), floor-plan calibration, door access records.
 
 ### 6. Alerts
 Events exist on the server, so an alert (email, SMS, WhatsApp) can be sent when a live (not shadow) event is created.

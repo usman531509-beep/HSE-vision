@@ -11,6 +11,7 @@ import { useCamera } from '../../camera/state';
 import { Card, Chip, cx, KV, meta } from '../../ui';
 import { EventEvidence } from '@/components/camera/event-evidence';
 import { EventNote } from '@/components/camera/event-note';
+import { OtherViews } from '@/components/camera/other-views';
 import { ReviewActions } from '@/components/camera/review-actions';
 import { ShadowChip } from '@/components/camera/shadow-chip';
 
@@ -51,6 +52,7 @@ export function EventPanel({ event, now, videoOf, context }: {
           {event.repeats > 1 ? <KV k="Seen" v={`${event.repeats} times within ${EVENT_MERGE_WINDOW_S / 60} min`} /> : null}
           <KV k={`This camera, last ${HISTORY_DAYS} days`} v={history.length ? `${history.length} more · ${accepted} accepted` : 'First one'} />
           <EventNote event={event} />
+          {video ? <OtherViews event={event} video={video} /> : null}
         </div>
         {event.shadow ? <p className={meta}>{RULE_MODE.shadow.explain} Decisions still count towards the rule&apos;s precision and training data.</p> : null}
         {eventDef(event.type).note ? <p className={meta}>{eventDef(event.type).note}</p> : null}

@@ -53,6 +53,7 @@ export function CameraForm({ camera }: { camera: Camera }) {
         <label className="flex flex-col gap-1.5">
           <span className={fieldLabel}>Area</span>
           <input className={field} value={draft.area} placeholder="For example Zone 4 · packing" onChange={(e) => edit({ area: e.target.value })} />
+          <span className={meta}>Live cameras with the same area recognise the same person, so an event shows how that person looked on the others.</span>
         </label>
         <SourceField key={resetKey} cameraId={camera.id} value={draft.streamUrl} onChange={(streamUrl, problem) => { edit({ streamUrl }); setSourceError(problem); }} />
         {camera.streamUrl && sameSource ? <LiveConnection key={`${camera.streamUrl}:${camera.liveOn}`} camera={camera} /> : null}

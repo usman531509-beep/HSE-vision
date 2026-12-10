@@ -146,6 +146,15 @@ analyse that stream:
 **Speed:** on a laptop CPU (Intel i7, 2018) one or two cameras work; four make every check slow. For more, use a
 machine with an NVIDIA GPU.
 
+### Cameras of one area (multi-camera, doc 08)
+
+Cameras sent with the same `area` (the *Area* field in Camera setup) recognise the same person by appearance
+(`areas.py`, `reid.py`): the live picture names them the same on every camera of the area, e.g. "P3 - also CAM 03", and each clip's `result.json` has `people`,
+with the best crop of each of its people from the area's other cameras (`person-<n>-<k>.jpg` in the clip folder).
+The Re-ID model (reid-vit-tiny, Apache-2.0, ONNX, 22 MB) is downloaded on first use, pinned by revision and SHA-256.
+Embeddings stay in memory for `VISION_LINK_WINDOW_S` and are never written. Linking adds evidence only: it does not
+change events. A camera with no area is not linked and costs nothing extra.
+
 ## AI description of events (optional, FR-C1)
 
 With a local vision-language model (VLM) served by [Ollama](https://ollama.com), the service writes one or two plain
@@ -251,6 +260,10 @@ The model weights (`yolo11s.pt`, about 20 MB, and the gear model, 45 MB) downloa
 | `VISION_PPE_MODEL` | `models/ppe.onnx` | this service: where the gear model is kept |
 | `VISION_SEGMENT_SECONDS` | `30` | this service: length of each live clip |
 | `VISION_LIVE_FPS` | `3` | this service: frames checked a second on a live stream started without a camera rate (FR-A2) |
+| `VISION_REID_MODEL` | `models/reid.onnx` | this service: where the Re-ID model for linking cameras is kept |
+| `VISION_LINK_MATCH` | `0.85` | linking: similarity from which two sightings are the same person (calibrate per site) |
+| `VISION_LINK_MARGIN` | `0.05` | linking: how much the best person must beat the next; less is "unsure", not linked |
+| `VISION_LINK_WINDOW_S` | `300` | linking: seconds a sighting is remembered |
 | `VISION_STATION` | on | station pack: `off` runs the core without it |
 | `VISION_SOP_MODELS` | `models/sop` | station pack: where the SOP ONNX models are kept |
 | `VISION_SOP_FPS` | `1` | station pack: SOP checks per second of an uploaded video |

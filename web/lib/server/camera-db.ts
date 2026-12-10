@@ -7,7 +7,7 @@ import { DEMO, LATER_SAMPLES, SAMPLE_VERSION } from '../camera/demo';
 import { CHECK_FPS, EVENT_MERGE_WINDOW_S } from '../camera/constants';
 import { mergeRepeats, type Occurrence } from '../camera/merge';
 import { buildEvents } from '../camera/rules';
-import type { Box, Camera, DetectedEvent, EventType, Gear, GearCheck, ObjectTracks, Point, Processing, Review, ReviewRecord, SiteRisk, Tracks, Video, Zone, ZoneKind } from '../camera/types';
+import type { Box, Camera, DetectedEvent, EventType, Gear, GearCheck, ObjectTracks, PersonLink, Point, Processing, Review, ReviewRecord, SiteRisk, Tracks, Video, Zone, ZoneKind } from '../camera/types';
 import type { PackVideo } from '../camera/packs';
 import { PACK_RESULT_KEYS, packResults } from './pack-results';
 
@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS videos (
   id TEXT PRIMARY KEY, camera_id TEXT NOT NULL REFERENCES cameras(id), file_name TEXT NOT NULL,
   src TEXT NOT NULL DEFAULT '', poster TEXT, sprite TEXT, recorded_at TEXT NOT NULL,
   duration_s REAL NOT NULL DEFAULT 0, fps REAL NOT NULL DEFAULT 25, status TEXT NOT NULL,
-  progress INTEGER NOT NULL DEFAULT 0, error TEXT, tracks TEXT, credit TEXT, created_at TEXT NOT NULL, gear TEXT, objects TEXT
+  progress INTEGER NOT NULL DEFAULT 0, error TEXT, tracks TEXT, credit TEXT, created_at TEXT NOT NULL, gear TEXT, objects TEXT,
+  people TEXT
 );
 CREATE TABLE IF NOT EXISTS reviews (
   event_id TEXT PRIMARY KEY, review TEXT NOT NULL, updated_at TEXT NOT NULL, reason TEXT, reclass TEXT, merged_into TEXT
@@ -57,10 +58,10 @@ const WANT_READ_ONLY = process.env.CAMERA_STORAGE ? process.env.CAMERA_STORAGE =
 
 // One connection per server process; dev hot reloads reuse it instead of opening a new one each time.
 // Rename the key whenever the stored shape changes, or a running dev server would hand back the old object.
-const holder = globalThis as unknown as { cameraStoreV13?: { conn: DatabaseSync; readOnly: boolean } };
+const holder = globalThis as unknown as { cameraStoreV14?: { conn: DatabaseSync; readOnly: boolean } };
 
 function open(): { conn: DatabaseSync; readOnly: boolean } {
-  if (holder.cameraStoreV13) return holder.cameraStoreV13;
+  if (holder.cameraStoreV14) return holder.cameraStoreV14;
   let conn: DatabaseSync;
   let readOnly = WANT_READ_ONLY;
   try {
@@ -81,8 +82,8 @@ function open(): { conn: DatabaseSync; readOnly: boolean } {
   addLaterSamples(conn);
   // Events are derived data: rebuilding them on start keeps them in step after any rules-code change.
   refreshEvents(conn, {});
-  holder.cameraStoreV13 = { conn, readOnly };
-  return holder.cameraStoreV13;
+  holder.cameraStoreV14 = { conn, readOnly };
+  return holder.cameraStoreV14;
 }
 
 /** Brings a database made by an older version up to date. */
@@ -98,6 +99,7 @@ function upgrade(conn: DatabaseSync): void {
     if (!has('cameras', 'check_fps')) conn.exec(`ALTER TABLE cameras ADD COLUMN check_fps INTEGER NOT NULL DEFAULT ${CHECK_FPS.default}`);
     if (!has('cameras', 'live_on')) conn.exec('ALTER TABLE cameras ADD COLUMN live_on INTEGER NOT NULL DEFAULT 1');
     if (!has('videos', 'objects')) conn.exec('ALTER TABLE videos ADD COLUMN objects TEXT');
+    if (!has('videos', 'people')) conn.exec('ALTER TABLE videos ADD COLUMN people TEXT');
     if (!has('events', 'box')) conn.exec('ALTER TABLE events ADD COLUMN box TEXT');
     if (!has('events', 'repeats')) conn.exec('ALTER TABLE events ADD COLUMN repeats INTEGER NOT NULL DEFAULT 1');
     // FR-B2, C3: areas drawn before kinds existed were all restricted areas; cameras start at normal site risk.
@@ -179,6 +181,7 @@ const toVideo = (r: Row): Video => ({
   error: str(r.error), tracks: r.tracks ? (JSON.parse(String(r.tracks)) as Tracks) : undefined,
   objects: r.objects ? (JSON.parse(String(r.objects)) as ObjectTracks) : undefined,
   gear: r.gear ? (JSON.parse(String(r.gear)) as GearCheck) : undefined,
+  people: r.people ? (JSON.parse(String(r.people)) as PersonLink[]) : undefined,
   credit: str(r.credit),
   ...packResults(Object.fromEntries(PACK_RESULT_KEYS.map((k) => [k, r[k] ? JSON.parse(String(r[k])) : undefined]))),
 });
@@ -383,14 +386,14 @@ export function insertVideo(v: Video, createdAt: string = new Date().toISOString
   return v;
 }
 
-type CoreField = 'src' | 'poster' | 'sprite' | 'durationS' | 'fps' | 'status' | 'progress' | 'error' | 'tracks' | 'objects' | 'gear';
+type CoreField = 'src' | 'poster' | 'sprite' | 'durationS' | 'fps' | 'status' | 'progress' | 'error' | 'tracks' | 'objects' | 'gear' | 'people';
 /** Fields the analysis can change on a video, the packs' result fields included (packResults). */
 export type VideoPatch = Partial<Pick<Video, CoreField> & PackVideo>;
 const COLUMN: Record<CoreField, string> = {
   src: 'src', poster: 'poster', sprite: 'sprite', durationS: 'duration_s', fps: 'fps', status: 'status', progress: 'progress', error: 'error', tracks: 'tracks', gear: 'gear',
-  objects: 'objects',
+  objects: 'objects', people: 'people',
 };
-const JSON_COLUMNS = new Set<string>(['tracks', 'objects', 'gear', ...PACK_RESULT_KEYS]);
+const JSON_COLUMNS = new Set<string>(['tracks', 'objects', 'gear', 'people', ...PACK_RESULT_KEYS]);
 /** Column of a patch field; pack fields use their own name, and fields of a pack not in use are ignored. */
 const columnOf = (k: string): string | undefined => (k in COLUMN ? COLUMN[k as CoreField] : PACK_RESULT_KEYS.includes(k) ? k : undefined);
 

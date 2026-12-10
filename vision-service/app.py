@@ -195,6 +195,8 @@ class StreamIn(BaseModel):
     sprite: SpriteIn
     # Frames checked a second for this camera (FR-A2); left out, the service default (VISION_LIVE_FPS) applies.
     check_fps: int | None = Field(default=None, ge=1, le=5)
+    # The camera's area: cameras with the same one recognise the same person (areas.py). Empty: not linked.
+    area: str = Field(default="", max_length=200)
 
 
 class TestIn(BaseModel):
@@ -218,7 +220,8 @@ def put_stream(camera_id: str, body: StreamIn) -> dict:
     if not re.match(CAMERA_ID, camera_id):
         raise HTTPException(400, "Unsupported camera id.")
     streams.put(live.StreamConfig(camera_id=camera_id, url=body.url, out_root=body.out_root,
-                                  callback_url=body.callback_url, sprite=body.sprite.model_dump(), check_fps=body.check_fps))
+                                  callback_url=body.callback_url, sprite=body.sprite.model_dump(), check_fps=body.check_fps,
+                                  area=body.area))
     return {"ok": True}
 
 

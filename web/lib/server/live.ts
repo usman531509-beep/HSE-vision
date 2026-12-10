@@ -4,9 +4,10 @@ import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { SPRITE } from '../camera/constants';
 import { parseLiveGear } from '../camera/live-gear';
+import { parsePeople } from '../camera/people';
 import { isStreamFailure, type StreamFailure } from '../camera/stream-failures';
 import type { Camera, GearCheck, LiveStatus, ObjectTracks, Outage, Tracks } from '../camera/types';
-import { assetUrl, uploadDir } from './analysis';
+import { assetUrl, cropUrl, uploadDir } from './analysis';
 import { countEvents, deleteVideo, getVideo, insertVideo, updateVideo, UPLOAD_DIR } from './camera-db';
 import { requestEvidence } from './evidence';
 import { packLiveStatus, packResults } from './pack-results';
@@ -20,7 +21,8 @@ const streamPath = (cameraId: string) => `/streams/${encodeURIComponent(cameraId
 
 /** Starts (or restarts) live analysis for a camera with a stream address that is switched on, or stops it when the
     address is empty or live analysis is switched off.
-    Also called when only the check rate changed: the service then restarts the stream at the new rate.
+    Also called when only the check rate or the area changed: the service then restarts the stream with them (cameras
+    of one area recognise the same person, doc 08).
     Returns a message when the service could not be told, so the caller can say why live view is not running. */
 export async function syncStream(camera: Camera, origin: string): Promise<string | null> {
   try {
@@ -29,7 +31,7 @@ export async function syncStream(camera: Camera, origin: string): Promise<string
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          url: camera.streamUrl, out_root: UPLOAD_DIR, sprite: SPRITE, check_fps: camera.checkFps,
+          url: camera.streamUrl, out_root: UPLOAD_DIR, sprite: SPRITE, check_fps: camera.checkFps, area: camera.area,
           callback_url: `${appUrl(origin)}/api/cameras/${encodeURIComponent(camera.id)}/live`,
         }),
       })
@@ -132,6 +134,7 @@ export async function importClip(cameraId: string, clipId: string): Promise<'kep
   // Marking it completed runs the rules and stores its events.
   updateVideo(clipId, {
     status: 'completed', durationS: result.duration_s, fps: result.fps, tracks: result.tracks, objects: result.objects, gear: result.gear, ...packResults(result),
+    people: parsePeople(result.people, (file) => cropUrl(clipId, file)),
     src: assetUrl(clipId, 'video'), poster: assetUrl(clipId, 'poster'), sprite: assetUrl(clipId, 'sprite'),
   });
   if (countEvents(clipId) > 0) {

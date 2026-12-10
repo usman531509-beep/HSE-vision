@@ -16,7 +16,7 @@ export function LiveGear({ status, required }: { status: LiveStatus; required: G
             <ul className="mt-1.5 flex flex-col gap-1.5">
               {decided.map((p) => (
                 <li key={p.person} className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[12.5px] font-medium">person {p.person}</span>
+                  <span className="text-[12.5px] font-medium">{p.name}</span>
                   {p.missing.map((g) => (
                     <span key={g} className={cx(panelTag, 'inline-flex items-center gap-1', required.includes(g) ? 'bg-act/15 text-act-ink' : 'bg-paper text-ink-2')}>
                       <Icon name="alert" className="size-3" />No {GEAR_LABEL[g].toLowerCase()}{required.includes(g) ? '' : ' (not required here)'}

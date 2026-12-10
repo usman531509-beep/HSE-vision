@@ -21,6 +21,8 @@ interface JobStatus {
 export const uploadDir = (videoId: string) => path.join(UPLOAD_DIR, videoId);
 /** URL the browser uses for one of an upload's files. */
 export const assetUrl = (videoId: string, kind: 'video' | 'poster' | 'sprite') => `/api/videos/${encodeURIComponent(videoId)}/file?kind=${kind}`;
+/** URL of a live clip's crop of one of its people as another camera saw them (PERSON_CROP names). */
+export const cropUrl = (videoId: string, file: string) => `/api/videos/${encodeURIComponent(videoId)}/file?kind=person&name=${encodeURIComponent(file)}`;
 
 /** Hands a stored upload to the vision service. The video is marked failed when the service cannot be reached.
     The service calls back when the job ends, so events are created even if nobody has the page open. */
