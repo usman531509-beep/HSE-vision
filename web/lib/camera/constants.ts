@@ -50,3 +50,7 @@ export const STREAM = {
 /** FR-A2: frames a second the models check on a camera's live stream. Higher finds things sooner but costs more CPU.
     The default matches LIVE_FPS in vision-service/live.py. */
 export const CHECK_FPS = { min: 1, max: 5, default: 3 } as const;
+
+/** Sample clips are served from public/camera (lib/camera/demo.ts); uploads and live clips come from the API. */
+const SAMPLE_CLIP_DIR = '/camera/';
+export const isSampleClip = (src: string): boolean => src.startsWith(SAMPLE_CLIP_DIR);

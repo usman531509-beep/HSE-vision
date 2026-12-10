@@ -1,116 +1,172 @@
 'use client';
 
-/* Cameras connected by a stream address: their live picture with detection boxes, what the models see now, and
-   whether analysis is running.
-   Clips with events are saved as videos, so their events show under Recorded analysis like any upload. */
-import Link from 'next/link';
-import { useEffect, useState } from 'react';
+/* The camera wall: every connected camera's live picture with detection boxes, its state in plain words and the
+   alerts waiting on it. Numbers for the technically minded (check rate, connection log, what the models see) sit
+   behind "Details" so the wall stays readable.
+   Clips with events are saved as videos, so their events show under Recorded videos like any upload. */
+import { useEffect, useState, type ReactNode } from 'react';
 import { cameraApi } from '@/lib/camera/api';
-import type { Camera } from '@/lib/camera/types';
+import type { Camera, LiveStatus } from '@/lib/camera/types';
 import { LIVE_STATE, useLiveStatus } from '../../camera/live-status';
 import { LiveSwitch } from '../../camera/live-switch';
 import { useCamera } from '../../camera/state';
-import { btn, Card, Chip, cx, Icon, meta } from '../../ui';
+import { Card, Chip, cx, Icon, meta, type IconName } from '../../ui';
 import { LivePanel } from './live-panel';
 import { OutageLog } from './outage-log';
+import { useAddCamera } from './use-add-camera';
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const pill = 'pointer-events-none absolute top-2.5 inline-flex items-center gap-1.5 rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-medium tabular-nums';
+
+/** The dark picture area: the feed, or an icon and a sentence saying why there is none. */
+function Picture({ children, label }: { children: ReactNode; label?: ReactNode }) {
+  return (
+    <div className="relative aspect-video overflow-hidden rounded-[12px] bg-cam text-cam-ink">
+      {children}
+      {label}
+    </div>
+  );
+}
+
+function NoPicture({ icon, title, text }: { icon: IconName; title: string; text?: string | null }) {
+  return (
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 p-6 text-center">
+      <Icon name={icon} className="size-5 text-cam-ink/70" />
+      <b className="text-[13.5px] font-medium">{title}</b>
+      {text ? <span className="max-w-[360px] text-[12px] text-cam-ink/70">{text}</span> : null}
+    </div>
+  );
+}
+
+/** One line on the alerts this camera's live clips raised; opens them when there are any. */
+function AlertsLine({ camera, onOpen }: { camera: Camera; onOpen: (cameraId: string) => void }) {
+  const { events } = useCamera();
+  const live = events.filter((e) => e.cameraId === camera.id && e.videoId.startsWith('live-') && !e.shadow);
+  const open = live.filter((e) => e.review === 'needs_review').length;
+  if (!live.length) return <span className={meta}>No alerts yet</span>;
+  return (
+    <button type="button" onClick={() => onOpen(camera.id)} className="inline-flex items-center gap-2 self-start rounded-[8px] px-1.5 py-1 -mx-1.5 text-[13px] font-medium hover:bg-sunk">
+      {open ? <Chip tone="watch">{plural(open, 'alert', 'alerts')} to check</Chip> : <Chip tone="low">All alerts checked</Chip>}
+      <span className="text-ink-2">Open</span>
+      <Icon name="send" className="size-3.5" />
+    </button>
+  );
+}
+
+/** What the models see, the check rate and the connection log: for whoever needs to dig in. */
+function Details({ camera, status }: { camera: Camera; status: LiveStatus }) {
+  return (
+    <details className="group">
+      <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-[6px] text-[12.5px] font-medium text-ink-2 hover:text-ink [&::-webkit-details-marker]:hidden">
+        <Icon name="chevron" className="size-3.5 transition-transform group-open:rotate-180" />Details
+      </summary>
+      <div className="mt-2 flex flex-col gap-2">
+        {status.state === 'live' ? (
+          <>
+            <span className={meta}>Checking {status.fps || '…'} frames a second{status.checkFps ? ` (set to ${status.checkFps})` : ''}</span>
+            <LivePanel status={status} requiredGear={camera.requiredGear} />
+          </>
+        ) : null}
+        {status.clipsWaiting ? (
+          <span className={cx(meta, 'text-watch-ink')} role="status">
+            {plural(status.clipsWaiting, 'clip', 'clips')} kept on the analysis computer, to send when the connection returns
+          </span>
+        ) : null}
+        <OutageLog cameraId={camera.id} downSince={status.downSince} lastDay={status.outagesLastDay} />
+      </div>
+    </details>
+  );
+}
+
+function Caption({ camera, chip, children }: { camera: Camera; chip: ReactNode; children?: ReactNode }) {
+  return (
+    <figcaption className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+        <span className="min-w-0">
+          <b className="flex items-center gap-2 text-[14px] font-semibold">{camera.name}{chip}</b>
+          <span className={cx(meta, 'block truncate')}>{camera.area || camera.id}</span>
+        </span>
+        <LiveSwitch camera={camera} />
+      </div>
+      {children}
+    </figcaption>
+  );
+}
 
 function LiveTile({ camera, onOpen }: { camera: Camera; onOpen: (cameraId: string) => void }) {
-  const { reload, events } = useCamera();
+  const { reload } = useCamera();
   const status = useLiveStatus(camera.id, reload);
   const [broken, setBroken] = useState(false);
   const live = status?.state === 'live';
   // A fresh <img> once the stream is up again, so the browser reconnects to the feed.
   const feedKey = `${status?.state}-${broken}`;
   useEffect(() => { if (live) setBroken(false); }, [live]);
-  const liveEvents = events.filter((e) => e.cameraId === camera.id && e.videoId.startsWith('live-'));
-  const open = liveEvents.filter((e) => e.review === 'needs_review').length;
   const st = LIVE_STATE[status?.state ?? 'connecting'];
 
   return (
-    <div className="flex flex-col gap-2.5">
-    <figure className="flex flex-col gap-2">
-      <div className="relative aspect-video overflow-hidden rounded-[12px] bg-cam text-cam-ink">
+    <figure className="flex flex-col gap-3">
+      <Picture label={live ? <span className={cx(pill, 'right-2.5')}>{plural(status.people, 'person', 'people')} in view</span> : null}>
         {live && !broken ? (
           // An MJPEG stream: next/image cannot show it, a plain img can.
-          <img key={feedKey} src={cameraApi.liveFeedUrl(camera.id)} alt={`Live view from ${camera.name}, with a box around each detection`} className="absolute inset-0 size-full object-contain" onError={() => setBroken(true)} />
+          <img key={feedKey} src={cameraApi.liveFeedUrl(camera.id)} alt={`Live view from ${camera.name}, with a box around each person`} className="absolute inset-0 size-full object-contain" onError={() => setBroken(true)} />
+        ) : status?.state === 'error' ? (
+          <NoPicture icon="camera" title="No picture right now" text={status.error} />
+        ) : status?.state === 'off' ? (
+          <NoPicture icon="pause" title="Not being watched yet" text="The analysis service is not running. Ask your administrator to start it; the camera is picked up by itself." />
         ) : (
-          <div className="absolute inset-0 grid place-items-center p-4 text-center text-[12.5px] text-cam-ink/80">
-            <span className="inline-flex items-center gap-1.5"><Icon name="camera" className="size-4" />{status?.state === 'error' ? 'No picture' : status?.state === 'off' ? 'Live analysis is not running' : 'Connecting…'}</span>
-          </div>
+          <NoPicture icon="refresh" title="Connecting to the camera…" />
         )}
-        <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between bg-black/45 px-2.5 py-1.5 text-[10.5px] font-medium tabular-nums">
-          <span>{camera.id}</span>
-          {live ? <span>{status.people} {status.people === 1 ? 'person' : 'people'} in view</span> : null}
-        </div>
-      </div>
-      <figcaption className="flex flex-col gap-1">
-        <span className="flex items-center justify-between gap-2">
-          <b className="truncate text-[13px] font-semibold">{camera.name}</b>
-          <Chip tone={st.tone}>{st.label}</Chip>
-        </span>
-        <LiveSwitch camera={camera} />
-        {status?.error ? <span className={cx(meta, 'text-act')} role="alert">{status.error}</span> : null}
-        {status?.clipsWaiting ? (
-          <span className={cx(meta, 'text-watch-ink')} role="status">
-            {status.clipsWaiting} {status.clipsWaiting === 1 ? 'clip' : 'clips'} kept on the analysis computer, to send when the connection returns
-          </span>
-        ) : null}
-        {live ? (
-          <span className={meta}>
-            Checking {status.fps ? `${status.fps}` : '…'} frames a second{status.checkFps ? ` (set to ${status.checkFps})` : ''} · {liveEvents.length} {liveEvents.length === 1 ? 'event' : 'events'} saved{open ? `, ${open} to review` : ''}
-          </span>
-        ) : null}
-        {liveEvents.length ? (
-          <button type="button" className={cx(btn('light', 'sm'), 'self-start')} onClick={() => onOpen(camera.id)}>Review live events</button>
-        ) : null}
-        {status ? <OutageLog cameraId={camera.id} downSince={status.downSince} lastDay={status.outagesLastDay} /> : null}
-      </figcaption>
+      </Picture>
+      <Caption camera={camera} chip={<Chip tone={st.tone}>{st.label}</Chip>}>
+        <AlertsLine camera={camera} onOpen={onOpen} />
+        {status ? <Details camera={camera} status={status} /> : null}
+      </Caption>
     </figure>
-    {live ? <LivePanel status={status} requiredGear={camera.requiredGear} /> : null}
-    </div>
   );
 }
 
-/** A connected camera whose live analysis is switched off: no polling, no picture, just the way to turn it back on. */
-function PausedTile({ camera }: { camera: Camera }) {
+/** A camera switched off: no polling, no picture, just the way to turn it back on. */
+function PausedTile({ camera, onOpen }: { camera: Camera; onOpen: (cameraId: string) => void }) {
   return (
-    <figure className="flex flex-col gap-2">
-      <div className="relative grid aspect-video place-items-center overflow-hidden rounded-[12px] bg-cam p-4 text-center text-[12.5px] text-cam-ink/80">
-        <span className="inline-flex items-center gap-1.5"><Icon name="pause" className="size-4" />Live analysis is off</span>
-        <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center bg-black/45 px-2.5 py-1.5 text-[10.5px] font-medium tabular-nums">{camera.id}</div>
-      </div>
-      <figcaption className="flex flex-col gap-1">
-        <span className="flex items-center justify-between gap-2">
-          <b className="truncate text-[13px] font-semibold">{camera.name}</b>
-          <Chip tone="off">Off</Chip>
-        </span>
-        <LiveSwitch camera={camera} />
-        <span className={meta}>Not watched and nothing is recorded. The address and login are kept; turn it on to start again.</span>
-      </figcaption>
+    <figure className="flex flex-col gap-3">
+      <Picture>
+        <NoPicture icon="pause" title="Switched off" text="Nothing is watched or recorded. Turn it on below to start again." />
+      </Picture>
+      <Caption camera={camera} chip={<Chip tone="off">Off</Chip>}>
+        <AlertsLine camera={camera} onOpen={onOpen} />
+      </Caption>
     </figure>
   );
 }
 
-/** The connected cameras, or how to connect one. `onOpen` switches to Recorded analysis for that camera. */
+export function AddTile() {
+  const { add, adding } = useAddCamera();
+  return (
+    <button
+      type="button" disabled={adding} onClick={() => void add()} data-tour="cam-add"
+      className="col-span-full flex items-center gap-3.5 rounded-[12px] bg-sunk px-5 py-4 text-left hover:bg-line disabled:opacity-60"
+    >
+      <span className="grid size-9 flex-none place-items-center rounded-full bg-ink text-paper" aria-hidden="true"><Icon name="plus" className="size-4.5" /></span>
+      <span className="flex flex-col">
+        <b className="text-[14px] font-medium">{adding ? 'Adding…' : 'Add another camera'}</b>
+        <span className={meta}>You see the picture before you save</span>
+      </span>
+    </button>
+  );
+}
+
+/** The connected cameras. `onOpen` switches to Recorded videos for that camera. */
 export function LiveFeedsCard({ onOpen }: { onOpen: (cameraId: string) => void }) {
   const { cameras } = useCamera();
   const connected = cameras.filter((c) => c.streamUrl);
   return (
-    <Card
-      tour="camera"
-      title="Camera wall"
-      sub={connected.length ? 'Live analysis of every connected camera; switch each on or off. Footage with an event is saved as evidence under Recorded analysis.' : 'No camera is connected to a live stream yet.'}
-      extra={<Link href="/camera/setup" className={btn('light', 'sm')}>Camera setup</Link>}
-    >
-      {connected.length ? (
-        <div className="grid grid-cols-2 gap-6 max-nav:grid-cols-1">
-          {connected.map((c) => (c.liveOn
-            ? <LiveTile key={`${c.id}:${c.streamUrl}`} camera={c} onOpen={onOpen} />
-            : <PausedTile key={c.id} camera={c} />))}
-        </div>
-      ) : (
-        <p className={meta}>Open Camera setup, pick a camera and choose where its live picture comes from. The setup walks you through it and shows the picture before you save.</p>
-      )}
+    <Card tour="camera" title="Your cameras" sub="Switch a camera off to stop watching it. Clips with an alert are kept as evidence.">
+      <div className="grid grid-cols-2 gap-x-6 gap-y-8 max-nav:grid-cols-1">
+        {connected.map((c) => (c.liveOn
+          ? <LiveTile key={`${c.id}:${c.streamUrl}`} camera={c} onOpen={onOpen} />
+          : <PausedTile key={c.id} camera={c} onOpen={onOpen} />))}
+        <AddTile />
+      </div>
     </Card>
   );
 }

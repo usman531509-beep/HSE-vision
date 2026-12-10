@@ -5,7 +5,8 @@ import { fmtTime, FRAME } from '@/lib/camera/geometry';
 import { PIPELINE } from '@/lib/camera/constants';
 import type { CameraEvent, Video } from '@/lib/camera/types';
 import { useCamera } from '../../camera/state';
-import { Card, Chip, cx, FILL } from '../../ui';
+import { FoldCard } from '../../fold-card';
+import { Chip, cx, FILL } from '../../ui';
 
 type StepState = 'done' | 'now' | 'todo' | 'failed';
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -48,10 +49,12 @@ export function PipelineCard() {
   const details = stepDetails(video, camera.requiredGear.length, zoneCount, vEvents, pending);
   const status = video ? PROCESSING[video.status] : null;
 
+  // Open while a video is being checked or failed, when the steps are news; folded once it is done.
+  const busy = !!video && video.status !== 'completed';
+
   return (
-    <Card
-      tour="cam-pipeline"
-      title="How the analysis runs"
+    <FoldCard
+      key={video?.id} open={busy} tour="cam-pipeline" title="How this video was checked"
       sub={video ? `${video.fileName} · what each step found` : `${camera.id} has no video yet`}
       extra={status ? <Chip tone={status.tone}>{status.label}</Chip> : <Chip tone="off">No video</Chip>}
     >
@@ -69,6 +72,6 @@ export function PipelineCard() {
           );
         })}
       </ol>
-    </Card>
+    </FoldCard>
   );
 }

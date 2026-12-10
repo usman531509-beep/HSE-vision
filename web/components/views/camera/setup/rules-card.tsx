@@ -5,14 +5,16 @@
 import { eventDef, EVENT_TYPES } from '@/lib/camera/labels';
 import { modeOf, RULE_MODE, RULE_MODES, ruleStats } from '@/lib/camera/rule-modes';
 import { useCamera } from '../../../camera/state';
-import { Card, segBtn, segWrap, Table } from '../../../ui';
+import { FoldCard } from '../../../fold-card';
+import { segBtn, segWrap, Table } from '../../../ui';
 
 
 export function RulesCard() {
   const { modes, events, setRuleMode } = useCamera();
   const stats = ruleStats(events);
   return (
-    <Card tour="setup-rules" title="Rules" sub={`${RULE_MODE.live.label}: ${RULE_MODE.live.explain} ${RULE_MODE.shadow.label}: ${RULE_MODE.shadow.explain}`}>
+    <FoldCard tour="setup-rules" title="Alert rules for the whole site" sub="Try a new check quietly before it raises real alerts. Applies to every camera.">
+      <p className="text-[12.5px] text-muted">{RULE_MODE.live.label}: {RULE_MODE.live.explain} {RULE_MODE.shadow.label}: {RULE_MODE.shadow.explain}</p>
       <Table head={['Use case', 'Accepted', 'Rejected', 'Precision', 'Mode']}>
         {EVENT_TYPES.map((t) => {
           const s = stats[t] ?? { accepted: 0, rejected: 0, open: 0 };
@@ -36,6 +38,6 @@ export function RulesCard() {
           );
         })}
       </Table>
-    </Card>
+    </FoldCard>
   );
 }

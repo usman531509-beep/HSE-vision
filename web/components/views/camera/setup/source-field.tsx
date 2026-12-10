@@ -38,7 +38,7 @@ export function SourceField({ cameraId, value, onChange }: {
 
   return (
     <fieldset className="flex flex-col gap-4">
-      <legend className={cx(fieldLabel, 'mb-1.5')}>Live picture from</legend>
+      <legend className="sr-only">Live picture from</legend>
       <SourceKindPicker value={source.kind} disabled={readOnly} onChange={(k) => k !== source.kind && update(blank(k))} />
 
       {source.kind === 'dvr' ? <RecorderFields source={source} onChange={recorder} disabled={readOnly} /> : null}
