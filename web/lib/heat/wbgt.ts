@@ -1,23 +1,22 @@
-/* WBGT maths and work-rest guidance. Pure functions, shared by the engine, the sensor gateway and the UI. */
+/* WBGT reading and work-rest guidance. Pure functions, shared by the engine, the sensor gateway and the UI.
+   The WBGT values themselves come from the weather by the Liljegren method (./weather-wbgt.ts). */
 import type { Tone } from '@/lib/data';
-import { forecast, NOW } from './data';
 
-/** Australian Bureau of Meteorology approximation of WBGT from air temperature (°C) and relative humidity (%). */
-export function wbgtFromWeather(temp: number, rh: number): number {
-  const vapourPressure = (rh / 100) * 6.105 * Math.exp((17.27 * temp) / (237.7 + temp));
-  return 0.567 * temp + 0.393 * vapourPressure + 3.94;
-}
+/** Outdoor work is in the sun; indoor work and rest areas are in the shade. */
+export type Exposure = 'sun' | 'shade';
+/** Hourly WBGT, °C, from 00:00 on the first day. */
+export interface HourlyWbgt { sun: number[]; shade: number[] }
+/** Anything that carries hourly WBGT: the site forecast, or a test fixture. */
+export interface WbgtHours { wbgt: HourlyWbgt }
 
-/** Site forecast WBGT for an hour index (0–47), linearly interpolated so sensor readings drift smoothly. */
-export function forecastWbgt(hour: number): number {
-  const last = forecast.temp.length - 1;
+/** Forecast WBGT for a fractional hour index, linearly interpolated so sensor readings drift smoothly. */
+export function forecastWbgt(forecast: WbgtHours, hour: number, exposure: Exposure = 'sun'): number {
+  const values = forecast.wbgt[exposure];
+  const last = values.length - 1;
   const h = Math.min(Math.max(hour, 0), last);
   const lo = Math.floor(h), hi = Math.min(lo + 1, last), f = h - lo;
-  const at = (i: number): number => wbgtFromWeather(forecast.temp[i], forecast.rh[i]);
-  return at(lo) * (1 - f) + at(hi) * f;
+  return values[lo] * (1 - f) + values[hi] * f;
 }
-
-export const NOW_HOUR = NOW.day * 24 + NOW.hour + NOW.minute / 60;
 
 /** `work` is minutes of work per hour; the rest of the hour is rest in shade. */
 export interface WorkRest { min: number; label: string; short: string; work: number; tone: Tone }
@@ -38,11 +37,14 @@ export function workRest(wbgt: number): WorkRest {
 /** The next band up from a reading, or undefined above the last limit. */
 export const nextBand = (wbgt: number): WorkRest | undefined => WORK_REST.find((b) => b.min > wbgt);
 
-/** Hour index (0–47) of the day's hottest forecast WBGT. */
-export function peakHour(day: number): number {
-  const hours = Array.from({ length: 24 }, (_, h) => day * 24 + h);
-  return hours.reduce((m, h) => (forecastWbgt(h) > forecastWbgt(m) ? h : m));
+/** Hour index of the hottest forecast WBGT among `hours`. */
+export function hottestHour(forecast: WbgtHours, hours: number[], exposure: Exposure = 'sun'): number {
+  return hours.reduce((m, h) => (forecastWbgt(forecast, h, exposure) > forecastWbgt(forecast, m, exposure) ? h : m));
 }
+
+/** Hour index of a day's hottest forecast WBGT. */
+export const peakHour = (forecast: WbgtHours, day: number, exposure: Exposure = 'sun'): number =>
+  hottestHour(forecast, Array.from({ length: 24 }, (_, h) => day * 24 + h), exposure);
 
 /** WBGT to the 0.1 °C it is shown at, so a band is always judged on the number people see. */
 export const roundWbgt = (v: number): number => Math.round(v * 10) / 10;

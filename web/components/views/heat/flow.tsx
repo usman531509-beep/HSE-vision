@@ -4,16 +4,20 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Advice } from '@/lib/heat/advice';
 import { areas, wbgtSensors } from '@/lib/heat/data';
 import { heatPart, type Cell } from '@/lib/heat/engine';
-import { fmtHour, fmtWbgt, forecastWbgt, workRest } from '@/lib/heat/wbgt';
+import { fmtHour, fmtWbgt, forecastWbgt, peakHour, workRest } from '@/lib/heat/wbgt';
 import type { SensorFeed } from '../../heat/use-sensor-feed';
 import { Card, Dot, Legend, lvl, meta, Sq } from '../../ui';
 import type { HeatScene, SceneState } from './scene/scene';
 import { SceneControls, type ViewAction } from './scene-controls';
+import { SceneLoader } from './scene-loader';
+import { useSite } from './site/context';
 
 const FEED = { live: ['low', 'Streaming'], connecting: ['watch', 'Connecting'], lost: ['act', 'Feed lost'] } as const;
 const LAYOUT = { zones: areas.map((a) => a.zone), sensors: wbgtSensors.map((s) => ({ id: s.id, area: s.area })) };
-const TOMORROW = Array.from({ length: 24 }, (_, h) => 24 + h);
+const TOMORROW = 1;
 const HINT_MS = 1600;
+/** Loading steps before the scene reports its own count: the three.js code, then its four assets. */
+const LOAD_STEPS = 5;
 
 /** The proposal's Figure 2 as a live 3D scene: inputs fly into the engine, which re-scores the site and feeds the outputs. */
 export function DataFlow({ feed, grid, advice }: { feed: SensorFeed; grid: Cell[][]; advice: Advice[] }) {
@@ -23,10 +27,12 @@ export function DataFlow({ feed, grid, advice }: { feed: SensorFeed; grid: Cell[
   const [hint, setHint] = useState(false);
   const hintTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [ready, setReady] = useState(false);
+  const [load, setLoad] = useState({ done: 0, total: LOAD_STEPS });
+  const { site } = useSite();
   const latest = useRef<SceneState | null>(null);
 
   const state = useMemo<SceneState>(() => {
-    const peak = TOMORROW.reduce((m, h) => (forecastWbgt(h) > forecastWbgt(m) ? h : m));
+    const peak = peakHour(site, TOMORROW);
     const sensors = wbgtSensors.map((s) => {
       const value = feed.latest[s.id];
       return { id: s.id, area: s.area, value, tone: value === undefined ? ('off' as const) : workRest(value).tone, heat: value === undefined ? 0 : heatPart(value) / 100 };
@@ -40,12 +46,12 @@ export function DataFlow({ feed, grid, advice }: { feed: SensorFeed; grid: Cell[
       }),
       sensors,
       tick: feed.at,
-      forecast: `${fmtWbgt(forecastWbgt(peak))} °C · ${fmtHour(peak)}`,
-      forecastHeat: heatPart(forecastWbgt(peak)) / 100,
+      forecast: `${fmtWbgt(forecastWbgt(site, peak))} °C · ${fmtHour(peak)}`,
+      forecastHeat: heatPart(forecastWbgt(site, peak)) / 100,
       jobs: advice.length,
       alarm: sensors.some((s) => s.tone === 'act'),
     };
-  }, [feed.latest, feed.at, grid, advice.length]);
+  }, [feed.latest, feed.at, grid, advice.length, site]);
 
   // Start the 3D only when the card nears the viewport, so three.js and 5 MB of models stay off the first load.
   useEffect(() => {
@@ -56,8 +62,11 @@ export function DataFlow({ feed, grid, advice }: { feed: SensorFeed; grid: Cell[
       import('./scene/scene')
         .then(({ createHeatScene }) => {
           if (!alive || !host.current) return;
+          setLoad((l) => ({ ...l, done: 1 }));
           scene.current = createHeatScene(host.current, LAYOUT, {
             onReady: () => { if (alive) setReady(true); },
+            // +1 for the code step already done.
+            onProgress: (done, total) => { if (alive) setLoad({ done: done + 1, total: total + 1 }); },
             onWheelHint: () => {
               setHint(true);
               clearTimeout(hintTimer.current);
@@ -96,7 +105,7 @@ export function DataFlow({ feed, grid, advice }: { feed: SensorFeed; grid: Cell[
           className="relative h-[460px] cursor-grab overflow-hidden rounded-md bg-sunk active:cursor-grabbing max-compact:h-[320px]"
         >
           {/* Opaque until the lighting and models are in: a half-lit scene looks broken. */}
-          {ready ? <SceneControls onAction={act} hint={hint} /> : <span className="absolute inset-0 z-10 grid place-items-center bg-sunk text-[13px] text-muted">Loading site model…</span>}
+          {ready ? <SceneControls onAction={act} hint={hint} /> : <SceneLoader done={load.done} total={load.total} />}
         </div>
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">

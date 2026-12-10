@@ -6,3 +6,5 @@ export const OUTLOOK_DAYS = 7;
 export const CONFIDENT_DAYS = 3;
 /** The app's own route that serves the live site forecast. */
 export const OUTLOOK_API = '/api/heat/outlook';
+/** Days of past weather the sensor calibration compares against (the readings are kept as long). */
+export const CALIBRATION_DAYS = 14;

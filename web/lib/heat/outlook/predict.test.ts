@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { dayLabel } from '../dates';
-import { scoreFrom } from '../engine';
-import { wbgtFromWeather, workRest } from '../wbgt';
+import { exposureOf, scoreFrom } from '../engine';
+import { fixtureSeries } from '../fixture';
+import { workRest } from '../wbgt';
+import { wbgtHours } from '../weather-wbgt';
 import { predictWeek, summarise } from './predict';
 import { weatherSeries, type WeatherSeries } from './series';
 
 /** A day with flat weather, so every hour has the same WBGT. */
-const flat = (temp: number, rh: number, days = 1): WeatherSeries => ({
-  start: '2026-06-01', temp: Array(24 * days).fill(temp), rh: Array(24 * days).fill(rh), place: 'Test', issued: '2026-06-01T05:00:00Z',
-});
+const flat = (temp: number, rh: number, days = 1): WeatherSeries => fixtureSeries({ temp, rh, days });
 
 describe('dayLabel', () => {
   it('formats a day and steps across month ends', () => {
@@ -53,7 +53,7 @@ describe('predictWeek', () => {
   it('scores areas the same way as the shift grid', () => {
     const [d] = predictWeek(flat(30, 40));
     const top = d.areas[0];
-    expect(top.wbgt).toBeCloseTo(wbgtFromWeather(30, 40) + top.area.offset, 1);
+    expect(top.wbgt).toBeCloseTo(wbgtHours(flat(30, 40), 0, 1)[exposureOf(top.area)][0] + top.area.offset, 1);
     for (const a of d.areas) expect(a.score).toBe(scoreFrom(a.area, a.wbgt).score);
     expect(d.areas.map((a) => a.score)).toEqual([...d.areas.map((a) => a.score)].sort((x, y) => y - x));
   });
