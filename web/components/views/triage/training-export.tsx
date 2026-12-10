@@ -7,6 +7,7 @@ import { TRAINING_FILTERS, trainingUse, type TrainingFilter } from '@/lib/camera
 import { useCamera } from '../../camera/state';
 import { btn, Card, cx, meta } from '../../ui';
 import { field, fieldLabel } from '@/components/camera/fields';
+import { Select } from '../../select';
 
 export function TrainingExportCard() {
   const { events } = useCamera();
@@ -26,12 +27,7 @@ export function TrainingExportCard() {
       sub="Decisions become YOLO training examples: accepted events are labelled with their final type, events rejected as “Not a violation” or “Wrong object detected” are hard negatives. Unclear rejections and merged duplicates are left out."
     >
       <div className="flex flex-wrap items-end gap-3">
-        <label className="flex flex-col gap-1">
-          <span className={fieldLabel}>Decisions</span>
-          <select className={cx(field, 'h-9 w-auto')} value={decision} onChange={(e) => setDecision(e.target.value as TrainingFilter)}>
-            {TRAINING_FILTERS.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
-          </select>
-        </label>
+        <Select label="Decisions" size="sm" className="min-w-50" value={decision} onChange={setDecision} options={TRAINING_FILTERS} />
         <label className="flex flex-col gap-1">
           <span className={fieldLabel}>Decided from</span>
           <input type="date" className={cx(field, 'h-9 w-auto')} value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />

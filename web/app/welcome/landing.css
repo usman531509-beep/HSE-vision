@@ -423,7 +423,7 @@
   border-color: var(--ink);
 }
 .lp-field input,
-.lp-field select {
+.lp-field [role='combobox'] {
   flex: 1;
   min-width: 0;
   height: 100%;

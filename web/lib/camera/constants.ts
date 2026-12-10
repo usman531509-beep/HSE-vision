@@ -1,3 +1,5 @@
+import type { TrackedObject } from './types';
+
 /** Evidence thumbnails: one frame every `step` seconds, tiled `cols` across, each tile w × h.
     The vision service builds sprites for uploads with these same values. */
 export const SPRITE = { step: 0.5, cols: 10, w: 192, h: 108 } as const;
@@ -32,4 +34,19 @@ export const EVENT_MERGE_WINDOW_S = 300;
 /** Limits on a drawn restricted area. */
 export const ZONE_LIMITS = { minPoints: 3, maxPoints: 40, maxName: 60 } as const;
 
+/** Tracked objects that count as vehicles for walkway areas. */
+export const VEHICLES: readonly TrackedObject[] = ['car', 'motorcycle'];
 
+/** Live camera stream addresses: RTSP only (a DVR/NVR channel, or OBS through MediaMTX; see lib/camera/stream.ts).
+    Keep in step with URL_PATTERN in vision-service/live.py. */
+export const STREAM = {
+  pattern: /^rtsp:\/\/\S+$/,
+  maxLength: 500,
+  problem: 'Enter an rtsp:// address: a recorder or camera channel, or OBS.',
+  /** How often the Live view checks each camera's status. */
+  pollMs: 3000,
+} as const;
+
+/** FR-A2: frames a second the models check on a camera's live stream. Higher finds things sooner but costs more CPU.
+    The default matches LIVE_FPS in vision-service/live.py. */
+export const CHECK_FPS = { min: 1, max: 5, default: 3 } as const;

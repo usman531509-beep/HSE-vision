@@ -1,5 +1,8 @@
 import type { Point, TrackBox, Tracks } from './types';
 
+/** Any sampled box: number, x, y, w, h first (person TrackBox and ObjectBox both start this way). */
+export type NumberedBox = readonly [number, number, number, number, number, ...unknown[]];
+
 /** Every clip is encoded at this size; boxes and zones are stored in these pixels. */
 export const FRAME = { w: 1280, h: 720 } as const;
 
@@ -13,9 +16,15 @@ export function insidePolygon(p: Point, poly: Point[]): boolean {
   return inside;
 }
 
-/** Where a person stands: bottom centre of their box. Zones are drawn on the floor, so feet decide entry. */
-export function footPoint(b: TrackBox): Point {
+/** Where a person stands (or a vehicle's wheels touch the ground): bottom centre of the box. Zones are drawn on the
+    floor, so this point decides entry. */
+export function footPoint(b: NumberedBox): Point {
   return { x: b[1] + b[3] / 2, y: b[2] + b[4] };
+}
+
+/** Centre of a box. */
+export function centrePoint(b: NumberedBox): Point {
+  return { x: b[1] + b[3] / 2, y: b[2] + b[4] / 2 };
 }
 
 /** Index of the last sample at or before t. */

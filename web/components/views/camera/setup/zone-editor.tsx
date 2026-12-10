@@ -3,12 +3,13 @@
 import { useState, type MouseEvent } from 'react';
 import { ZONE_LIMITS } from '@/lib/camera/constants';
 import { FRAME } from '@/lib/camera/geometry';
-import { ZONE_KINDS, zoneKindDef } from '@/lib/camera/labels';
+import { ZONE_KINDS, zoneEvents, zoneKindDef } from '@/lib/camera/labels';
 import type { Point, Zone, ZoneKind } from '@/lib/camera/types';
 import { useCamera } from '../../../camera/state';
 import { useConfirm } from '../../../confirm';
 import { btn, Card, cx, Icon, meta } from '../../../ui';
 import { DraftShape, FrameLayer, ZoneShape } from '../overlay';
+import { Select } from '../../../select';
 import { field, fieldLabel } from '@/components/camera/fields';
 
 const MIN_POINTS = ZONE_LIMITS.minPoints;
@@ -67,12 +68,10 @@ export function ZoneEditor() {
       {still ? (
         <>
           <div className="flex flex-wrap items-end gap-2">
-            <label className="flex min-w-[160px] flex-col gap-1.5">
-              <span className={fieldLabel}>Kind</span>
-              <select className={field} value={kind} onChange={(e) => setKind(e.target.value as ZoneKind)} aria-describedby="zone-kind-hint">
-                {ZONE_KINDS.map((k) => <option key={k} value={k}>{zoneKindDef(k).label}</option>)}
-              </select>
-            </label>
+            <Select
+              label="Kind" className="min-w-45" value={kind} onChange={setKind} describedBy="zone-kind-hint"
+              options={ZONE_KINDS.map((k) => [k, zoneKindDef(k).label] as const)}
+            />
             <label className="flex min-w-[200px] flex-1 flex-col gap-1.5">
               <span className={fieldLabel}>Area name</span>
               <input className={field} value={name} placeholder={defaultName} onChange={(e) => setName(e.target.value)} />
@@ -85,7 +84,7 @@ export function ZoneEditor() {
           <p className={meta} role="status">
             {draft.length
               ? `${draft.length} ${draft.length === 1 ? 'corner' : 'corners'} placed${draft.length < MIN_POINTS ? `. Place at least ${MIN_POINTS}.` : '. Ready to save.'}`
-              : 'A person counts as inside when their feet are inside the area.'}
+              : 'A person or vehicle counts as inside when the spot where it touches the floor is inside the area.'}
           </p>
         </>
       ) : null}
@@ -100,6 +99,8 @@ export function ZoneEditor() {
     </Card>
   );
 }
+
+const countOf = (n: number) => `${n} ${n === 1 ? 'event' : 'events'}`;
 
 /** One saved area: rename in place, or delete after confirming what goes with it. */
 function ZoneRow({ zone, hits, reviewed }: { zone: Zone; hits: number; reviewed: number }) {
@@ -122,8 +123,8 @@ function ZoneRow({ zone, hits, reviewed }: { zone: Zone; hits: number; reviewed:
       confirmLabel: 'Delete area',
       title: `Delete ${zone.name}?`,
       body: hits
-        ? `People will no longer be checked against this area. Its ${hits} ${hits === 1 ? 'entry' : 'entries'}${reviewed ? `, including ${reviewed} already reviewed,` : ''} will be removed from the events.`
-        : 'People will no longer be checked against this area.',
+        ? `Nothing will be checked against this area any more. Its ${countOf(hits)}${reviewed ? `, including ${reviewed} already reviewed,` : ''} will be removed from the events.`
+        : 'Nothing will be checked against this area any more.',
     });
     if (!ok) return;
     setBusy(true);
@@ -153,8 +154,8 @@ function ZoneRow({ zone, hits, reviewed }: { zone: Zone; hits: number; reviewed:
           <span className="min-w-0 flex-1">
             <b className="block text-[13.5px] font-medium">{zone.name}</b>
             <span className={meta}>
-              {zoneKindDef(zone.kind).label} · {zone.points.length} corners · {zoneKindDef(zone.kind).entry
-                ? (hits ? `${hits} ${hits === 1 ? 'entry' : 'entries'} found in this camera’s videos` : 'no entries found in this camera’s videos')
+              {zoneKindDef(zone.kind).label} · {zone.points.length} corners · {zoneEvents(zone.kind).length
+                ? `${hits ? countOf(hits) : 'no events'} found in this camera’s videos`
                 : 'context only, no events of its own'}
             </span>
           </span>

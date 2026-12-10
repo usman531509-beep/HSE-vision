@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { CHECK_FPS } from '../camera/constants';
+import { modeOf } from '../camera/rule-modes';
 import { buildEvents } from '../camera/rules';
-import type { Camera, TrackBox, Video, Zone, ZoneKind } from '../camera/types';
+import type { Camera, ObjectBox, TrackBox, Video, Zone, ZoneKind } from '../camera/types';
 import type { SopFinding } from './types';
 
-const camera: Camera = { id: 'CAM 1', name: 'Bay 1', area: 'Forecourt', requiredGear: [], confirmFrames: 12, siteRisk: 'normal' };
+const camera: Camera = { id: 'CAM 1', name: 'Bay 1', area: 'Forecourt', requiredGear: [], confirmFrames: 12, streamUrl: '', siteRisk: 'normal', checkFps: CHECK_FPS.default, liveOn: true };
 const finding = (over: Partial<SopFinding>): SopFinding => ({ type: 'fire_smoke', t: 4, confidence: 0.71, since_s: 0.5, box: [10, 20, 30, 40], ...over });
 const video = (events: SopFinding[]): Video => ({
   id: 'live-0000abcd', cameraId: camera.id, fileName: 'clip.mp4', src: '', recordedAt: 'now', durationS: 30, fps: 25, status: 'completed',
@@ -65,5 +67,43 @@ describe('buildEvents: station area kinds (FR-B2)', () => {
 
   it('ignores areas of other cameras', () => {
     expect(buildEvents(walker(), camera, [{ ...zone('tank_area'), cameraId: 'CAM 2' }])).toEqual([]);
+  });
+});
+
+describe('buildEvents: bottles at pump islands', () => {
+  const square = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];
+  const island: Zone = { id: 'z-pump', cameraId: camera.id, name: 'Pump 1', kind: 'pump_island', points: square };
+  // Held up at the pump: bottom at y 130 (outside the area drawn on the floor) but centre at (50, 90), inside.
+  const held: ObjectBox = [4, 45, 50, 10, 80, 0.62, 'bottle'];
+  const away: ObjectBox = [6, 600, 600, 10, 30, 0.9, 'bottle'];
+  const car: ObjectBox = [2, 20, 50, 60, 40, 0.9, 'car'];
+  const withObjects = (samples: ObjectBox[][]): Video => ({
+    ...video([]),
+    objects: { fps: 3, w: 1280, h: 720, classes: ['car', 'motorcycle', 'bottle'], frames: samples.map((b, i): [number, ObjectBox[]] => [i / 3, b]) },
+  });
+
+  it('raises one event per bottle held at a pump, boxed, with the area in its id', () => {
+    const events = buildEvents(withObjects([[held, away], [held, away], [held]]), camera, [island]);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      id: 'live-0000abcd:zone:z-pump:bottle-4:0', type: 'bottle_at_pump', zoneId: 'z-pump', trackId: 0, box: [45, 50, 10, 80], confidence: 0.62,
+    });
+    // Not "inside Pump 1 (pump island)" again: the area is already in the description.
+    expect(events[0].description).toBe('bottle-4 seen at Pump 1');
+  });
+
+  it('ignores cars at a pump, and bottles where there is no pump island', () => {
+    expect(buildEvents(withObjects([[car], [car], [car]]), camera, [island])).toEqual([]);
+    expect(buildEvents(withObjects([[held], [held], [held]]), camera, [{ ...island, kind: 'decant' }])).toEqual([]);
+  });
+
+  it('ignores a bottle seen for less than the confirm time', () => {
+    expect(buildEvents(withObjects([[held], [], [], [], []]), { ...camera, confirmFrames: 25 }, [island])).toEqual([]);
+  });
+
+  it('starts in shadow mode until someone switches it live', () => {
+    expect(modeOf({}, 'bottle_at_pump')).toBe('shadow');
+    expect(modeOf({ bottle_at_pump: 'live' }, 'bottle_at_pump')).toBe('live');
+    expect(modeOf({}, 'tank_area_entry')).toBe('live');
   });
 });

@@ -1,18 +1,20 @@
 /* Camera module data shapes. They follow HSE_Camera_Module_Docs/04_API_AND_DATA_STRUCTURE.md,
    so the demo source can later be swapped for the FastAPI responses without touching the screens. */
-import type { PackEventType, PackVideo, PackZoneKind } from './packs';
+import type { PackEventType, PackLive, PackVideo, PackZoneKind } from './packs';
 import type { Severity } from './triage';
 
 export type Gear = 'helmet' | 'vest' | 'gloves' | 'hairnet' | 'mask';
-/** Objects tracked beside people, from the same COCO detector pass (FR-B1). No rule uses them yet.
-    Keep in step with OBJECTS in vision-service/pipeline.py. */
+/** Objects tracked beside people, from the same COCO detector pass (FR-B1). Vehicles raise walkway events (rules.ts);
+    packs may use the rest. Keep in step with OBJECTS in vision-service/pipeline.py. */
 export type TrackedObject = 'car' | 'motorcycle' | 'bottle';
-/** What a drawn area is (FR-B2). The core knows `restricted` (anyone walking in is an event); packs add more
-    (packs.ts). How each kind is labelled and what it raises is in labels.ts (zoneKindDef). */
-export type CoreZoneKind = 'restricted';
+/** What a drawn area is (FR-B2). The core knows `restricted` (anyone walking in is an event) and `walkway` (a vehicle
+    driving in is an event); packs add more (packs.ts). How each kind is labelled and what it raises is in labels.ts
+    (zoneKindDef). */
+export type CoreZoneKind = 'restricted' | 'walkway';
 export type ZoneKind = CoreZoneKind | PackZoneKind;
-/** Event types the core rules raise; packs add theirs (packs.ts). Labels and severities are in labels.ts (eventDef). */
-export type CoreEventType = 'restricted_zone_entry' | 'possible_missing_ppe';
+/** Event types the core rules raise; packs add theirs (packs.ts). Labels and severities are in labels.ts (eventDef).
+    Append only: the order sets training class ids (training.ts). */
+export type CoreEventType = 'restricted_zone_entry' | 'possible_missing_ppe' | 'vehicle_in_walkway';
 export type EventType = CoreEventType | PackEventType;
 /** How much a camera's site raises or lowers its events' priority (FR-C3); factors in triage.ts. */
 export type SiteRisk = 'low' | 'normal' | 'high';
@@ -70,8 +72,14 @@ export interface Camera {
   requiredGear: Gear[];
   /** Source frames a finding must last before it becomes an event (filters one-frame glitches). */
   confirmFrames: number;
+  /** Live stream address (RTSP, from a DVR/NVR channel or OBS; see stream.ts); empty when not connected. Masked in browsers. */
+  streamUrl: string;
   /** Risk of the site this camera watches; scales its events' triage priority (FR-C3). */
   siteRisk: SiteRisk;
+  /** Frames a second the models check on the live stream (CHECK_FPS range, FR-A2). */
+  checkFps: number;
+  /** Live analysis switched on. Off keeps the stream address and login, but the vision service stops watching. */
+  liveOn: boolean;
 }
 
 export interface Zone { id: string; cameraId: string; name: string; kind: ZoneKind; points: Point[] }
@@ -155,3 +163,43 @@ export interface CameraEvent {
 export type DetectedEvent = Omit<CameraEvent, 'review' | 'detectedType' | 'reason' | 'mergedInto' | 'decidedAt' | 'shadow'>;
 /** An event straight from the rules, before repeats are merged. */
 export type RawEvent = Omit<DetectedEvent, 'repeats'>;
+
+/** What the Live view shows about one camera. `off` means the vision service is not analysing it. Packs add their
+    own fields (PackLive). */
+export type LiveStatus = LiveFields & PackLive;
+interface LiveFields {
+  state: 'off' | 'connecting' | 'live' | 'error' | 'stopped';
+  error: string | null;
+  /** People in view right now. */
+  people: number;
+  /** Cars, motorcycles and bottles in view right now. */
+  objects: Partial<Record<TrackedObject, number>>;
+  /** The check rate the camera is set to (frames a second). */
+  checkFps: number;
+  /** Frames actually analysed per second over the last clip. */
+  fps: number;
+  clipsSent: number;
+  lastClipAt: string | null;
+  /** Clips the vision service is holding because it could not reach this app; sent when it can (FR-B5). */
+  clipsWaiting: number;
+  /** Start of the outage going on now (ISO), or null when the camera is sending (FR-A3). */
+  downSince: string | null;
+  /** Ended outages in the last 24 hours. */
+  outagesLastDay: number;
+  /** What the gear model has decided so far about each person in view (numbers as on the live picture). */
+  gear: LiveGear[];
+}
+
+export interface LiveGear { person: number; worn: Gear[]; missing: Gear[] }
+
+/** A camera, DVR or NVR that answered the ONVIF discovery probe (FR-A1). */
+export interface DiscoveredCamera {
+  ip: string;
+  /** Its ONVIF service addresses. */
+  xaddrs: string[];
+  name: string | null;
+  hardware: string | null;
+}
+
+/** A time a camera stopped sending pictures, from the vision service's outage log (FR-A3). */
+export interface Outage { start: string; end: string; seconds: number; reason: string }
