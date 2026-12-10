@@ -30,6 +30,7 @@ LINK_WINDOW_S = float(os.environ.get("VISION_LINK_WINDOW_S", "300"))
 MIN_SAMPLES = 3                 # embeddings a tracklet needs before it is linked: one crop can be a bad angle
 BANK = 12                       # newest embeddings kept per tracklet
 BUSY_S = 2.0                    # a person on screen this recently on a camera cannot also be another tracklet there
+SETTLED_EVERY_S = 5.0           # a tracklet with a full bank is embedded again only this often: the model is the cost
 OFFER_EVERY_S = 1.0
 CROP_PAD = 0.08
 
@@ -46,7 +47,8 @@ class Track:
     area: str
     bank: deque = field(default_factory=lambda: deque(maxlen=BANK))
     person: str | None = None
-    last_seen: float = 0.0
+    last_seen: float = 0.0           # last frame it was in; every tracklet of one frame gets that frame's time
+    last_embed: float = 0.0
     crop: bytes | None = None        # best JPEG crop so far, its score and when it was taken (epoch seconds)
     crop_score: float = 0.0
     crop_at: float = 0.0
@@ -131,8 +133,13 @@ class Linker:
                 offers, self.pending = self.pending, {}
             for camera, (area, frame, boxes, now) in offers.items():
                 try:
-                    vectors = self.embedder.embed(frame, boxes)
-                    crops = {b[0]: _crop_jpeg(frame, b) for b in boxes if b[0] in vectors}
+                    with self.lock:
+                        # Everyone in this frame is on screen together, embedded or not: marked first, so the rule
+                        # "two people on one screen are never one" holds however slowly frames come.
+                        self.seen(camera, [b[0] for b in boxes], now)
+                        wanted = [b for b in boxes if self._wants_embedding(camera, b[0], now)]
+                    vectors = self.embedder.embed(frame, wanted) if wanted else {}
+                    crops = {b[0]: _crop_jpeg(frame, b) for b in wanted if b[0] in vectors}
                     scores = {b[0]: b[4] * b[5] for b in boxes}
                     with self.lock:
                         for tid, vec in vectors.items():
@@ -142,13 +149,22 @@ class Linker:
                     log.exception("linking %s failed", camera)
 
     # Linking rules; call with self.lock held. Kept free of the model so tests can drive them.
+    def seen(self, camera: str, tids: list[int], now: float) -> None:
+        for tid in tids:
+            if (t := self.tracks.get((camera, tid))) is not None:
+                t.last_seen = now
+
+    def _wants_embedding(self, camera: str, tid: int, now: float) -> bool:
+        t = self.tracks.get((camera, tid))
+        return t is None or len(t.bank) < BANK or now - t.last_embed >= SETTLED_EVERY_S
+
     def update(self, camera: str, area: str, tid: int, vec: np.ndarray, now: float, crop: bytes | None = None, score: float = 0.0) -> Track:
         key = (camera, tid)
         t = self.tracks.get(key)
         if t is None or t.area != area:
             t = self.tracks[key] = Track(camera, tid, area)
         t.bank.append(vec)
-        t.last_seen = now
+        t.last_seen = t.last_embed = now
         if crop and score >= t.crop_score:
             t.crop, t.crop_score, t.crop_at = crop, score, now
         if len(t.bank) >= MIN_SAMPLES:
@@ -156,6 +172,8 @@ class Linker:
         return t
 
     def _link(self, t: Track, now: float) -> None:
+        if t.person and self._busy(self.people[t.person], t, now):
+            self._split(t, now)
         mine = t.mean()
         scores = sorted(((self._similarity(mine, p, t, now), pid) for pid, p in self.people.items()
                          if p.area == t.area and pid != t.person and not self._busy(p, t, now)), reverse=True)
@@ -167,11 +185,31 @@ class Linker:
         if best[0] >= MATCH and best[0] - second[0] >= MARGIN:
             self._move(t, best[1])
         elif t.person is None:
-            self.labels[t.area] = self.labels.get(t.area, 0) + 1
-            self.count += 1
-            pid = f"{self.run}-{self.count}"
-            self.people[pid] = Person(pid, self.labels[t.area], t.area)
-            self._move(t, pid)
+            self._new_person(t)
+
+    def _new_person(self, t: Track) -> None:
+        self.labels[t.area] = self.labels.get(t.area, 0) + 1
+        self.count += 1
+        pid = f"{self.run}-{self.count}"
+        self.people[pid] = Person(pid, self.labels[t.area], t.area)
+        self._move(t, pid)
+
+    def _split(self, t: Track, now: float) -> None:
+        """Two tracklets of one person are on one screen together (each joined at a moment the other was out of view):
+        the one that matches the person's other sightings best keeps the person, the rest start as new people."""
+        p = self.people[t.person]
+        rivals = [self.tracks[k] for k in p.tracks if k[0] == t.camera and k != (t.camera, t.tid) and k in self.tracks
+                  and now - self.tracks[k].last_seen <= BUSY_S]
+        here = {(x.camera, x.tid) for x in (t, *rivals)}
+        elsewhere = [self.tracks[k] for k in p.tracks if k not in here and k in self.tracks and len(self.tracks[k].bank) >= MIN_SAMPLES]
+
+        def fit(x: Track) -> float:
+            return max((float(x.mean() @ o.mean()) for o in elsewhere), default=-1.0) if x.bank else -1.0
+
+        keep = max([*rivals, t], key=fit)   # on a tie the tracklet already there keeps it
+        for loser in (*rivals, t):
+            if loser is not keep:
+                self._new_person(loser)
 
     def _similarity(self, mine: np.ndarray, p: Person, t: Track, now: float) -> float:
         """Best match against the person's other tracklets seen within the link window; -1 when there are none."""

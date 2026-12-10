@@ -84,6 +84,11 @@ What this means:
   in uniformed areas, and calibrate on site footage.
 - One embedding batch costs about 0.2 s on a laptop CPU. One shared worker serves every camera, about once a second
   per camera, so analysis never waits on it.
+  A tracklet with 12 embeddings is embedded again only every 5 s: with two demo cameras this took the laptop from
+  0.1–0.2 to 0.6 frames a second.
+- "On one screen together" means in the same analysed frame, not within a time: on a busy machine frames come seconds
+  apart. If two tracklets of one camera still end up with one person (each joined while the other was out of view),
+  the one matching the person's other sightings best keeps it and the other starts as a new person.
 
 ### End-to-end check with two simulated cameras
 

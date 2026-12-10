@@ -53,6 +53,29 @@ def test_two_people_on_one_screen_are_never_one_person() -> None:
     assert a.person != twin.person
 
 
+def test_two_tracklets_of_one_person_on_screen_together_are_split() -> None:
+    linker = Linker(None)
+    first = feed(linker, "CAM 01", 1, look(1), 0)
+    feed(linker, "CAM 02", 9, look(1), 0)
+    # A second tracklet joins while the first is out of view (frames come seconds apart on a busy machine)...
+    second = feed(linker, "CAM 01", 2, look(1), 10)
+    assert second.person == first.person
+    # ...then both are in one frame: one person cannot be twice on one screen.
+    linker.seen("CAM 01", [1, 2], 20)
+    linker.update("CAM 01", "hall", 2, seen(look(1)), 20)
+    assert first.person != second.person
+    assert linker.tracks[("CAM 02", 9)].person in {first.person, second.person}
+
+
+def test_settled_tracklets_are_embedded_less_often() -> None:
+    linker = Linker(None)
+    for i in range(areas.BANK):
+        linker.update("CAM 01", "hall", 1, seen(look(1)), i)
+    assert not linker._wants_embedding("CAM 01", 1, areas.BANK)
+    assert linker._wants_embedding("CAM 01", 1, areas.BANK - 1 + areas.SETTLED_EVERY_S)
+    assert linker._wants_embedding("CAM 01", 2, 0)
+
+
 def test_unsure_matches_are_not_linked() -> None:
     linker = Linker(None)
     # Two people in the same uniform on CAM 01, then someone like both on CAM 02: no clear winner, so no link.

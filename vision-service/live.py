@@ -301,6 +301,17 @@ class Status:
         return out
 
 
+def _gear_by_name(people: list[tuple[int, str, dict[str, bool]]]) -> list[dict]:
+    """One entry per name: if a person is briefly two tracklets, their verdicts are listed once, and gear either one
+    misses counts as missing (the cautious side)."""
+    merged: dict[str, dict] = {}
+    for tid, name, gear in people:
+        entry = merged.setdefault(name, {"person": tid, "name": name, "worn": set(), "missing": set()})
+        entry["worn"] |= {g for g, seen in gear.items() if seen}
+        entry["missing"] |= {g for g, seen in gear.items() if not seen}
+    return [{**e, "worn": sorted(e["worn"] - e["missing"]), "missing": sorted(e["missing"])} for e in merged.values()]
+
+
 def _count(objects: list) -> dict[str, int]:
     """Objects in view by name, e.g. {"car": 2}."""
     counts: dict[str, int] = {}
@@ -488,10 +499,7 @@ class Stream:
         now = segment.votes.current()
         self._gear = {tid: {**self._gear_before.get(tid, {}), **now.get(tid, {})} for tid in {*self._gear_before, *now}}
         in_view = sorted({tid for tid, *_ in boxes} & self._gear.keys())
-        self.status.gear = [
-            {"person": tid, "name": self._name(tid), "worn": sorted(g for g, s in self._gear[tid].items() if s), "missing": sorted(g for g, s in self._gear[tid].items() if not s)}
-            for tid in in_view
-        ]
+        self.status.gear = _gear_by_name([(tid, self._name(tid), self._gear[tid]) for tid in in_view])
 
     def _send(self, segment: _Segment, sprite: pipeline.Sprite) -> None:
         """Finishes a clip and tells the web app to import it. A clip with nobody in it is dropped. If the app cannot
