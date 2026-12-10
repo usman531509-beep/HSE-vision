@@ -4,6 +4,7 @@ import { useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FALLBACK, matchQuestion, type HeatAnswer, type Intent } from '@/lib/heat/ask';
 import type { LiveReadings } from '@/lib/heat/engine';
+import type { SiteForecast } from '@/lib/heat/site';
 
 export type Phase = 'idle' | 'thinking' | 'streaming';
 export interface Msg {
@@ -22,10 +23,10 @@ const THINK_MS = 1300;
 const WORD_MS = 90;
 
 /**
- * The conversation with Shade. Answers are built when asked, from the live readings at that moment,
+ * The conversation with Shade. Answers are built when asked, from the live readings and forecast at that moment,
  * then "thought about" and streamed word by word. Esc or Stop cuts a reply short.
  */
-export function useAgent(live: LiveReadings) {
+export function useAgent(live: LiveReadings, site: SiteForecast) {
   const still = useReducedMotion() ?? false;
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [phase, setPhase] = useState<Phase>('idle');
@@ -33,6 +34,8 @@ export function useAgent(live: LiveReadings) {
   const timers = useRef<number[]>([]);
   const nextId = useRef(1);
   useEffect(() => { liveRef.current = live; }, [live]);
+  const siteRef = useRef(site);
+  useEffect(() => { siteRef.current = site; }, [site]);
 
   const clear = (): void => {
     timers.current.forEach((t) => window.clearTimeout(t));
@@ -47,7 +50,7 @@ export function useAgent(live: LiveReadings) {
     if (!q) return;
     clear();
     const found = preset ? { intent: preset, area: undefined } : matchQuestion(q);
-    const answer = found.intent ? found.intent.answer(liveRef.current, found.area) : FALLBACK;
+    const answer = found.intent ? found.intent.answer(liveRef.current, siteRef.current, found.area) : FALLBACK;
     const user: Msg = { id: nextId.current++, role: 'user', text: q };
     const agent: Msg = { id: nextId.current++, role: 'agent', text: q, answer, shown: still ? Infinity : 0 };
     setMsgs((m) => [...m, user, agent]);

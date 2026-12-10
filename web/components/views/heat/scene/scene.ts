@@ -21,7 +21,10 @@ export interface SceneArea { zone: string; score: number; tone: Tone; heat: numb
 export interface SceneSensor { id: string; area: string; value?: number; tone: Tone; heat: number }
 export interface SceneState { areas: SceneArea[]; sensors: SceneSensor[]; tick: string; forecast: string; forecastHeat: number; jobs: number; alarm: boolean }
 export interface HeatScene { update: (s: SceneState) => void; zoomIn: () => void; zoomOut: () => void; reset: () => void; dispose: () => void }
-export interface SceneEvents { onReady: () => void; onWheelHint: () => void }
+/** `onProgress` reports each loading step as it lands (models, lighting, sky, yard), in whatever order they finish. */
+export interface SceneEvents { onReady: () => void; onWheelHint: () => void; onProgress?: (done: number, total: number) => void }
+// Kept here, not exported: flow.tsx loads this module lazily, so a value import would pull three.js into the page bundle.
+const SCENE_STEPS = 4;
 export interface SceneLayout { zones: string[]; sensors: { id: string; area: string }[] }
 
 const CORE = new THREE.Vector3(0, 4.7, 0);
@@ -121,7 +124,12 @@ export function createHeatScene(host: HTMLElement, layout: SceneLayout, events: 
   }
 
   let disposed = false;
-  Promise.all([loadModels('base'), loadEnvironment(renderer), sky.ready, apron.ready])
+  let done = 0;
+  const track = <T,>(p: Promise<T>): Promise<T> => {
+    p.then(() => { if (!disposed) events.onProgress?.(++done, SCENE_STEPS); }, () => undefined);
+    return p;
+  };
+  Promise.all([track(loadModels('base')), track(loadEnvironment(renderer)), track(sky.ready), track(apron.ready)])
     .then(([models, env]) => {
       if (disposed) { env.dispose(); return; }
       scene.environment = env;

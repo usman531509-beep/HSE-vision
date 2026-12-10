@@ -80,6 +80,30 @@
     }
   }
 
+  /* 3D site loader (views/heat/scene-loader.tsx): rings orbit the engine, signals flow in, area tiles light in turn. */
+  --animate-orbit: orbit 5s linear infinite;
+  @keyframes orbit {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  --animate-signal: signal 1.2s linear infinite;
+  @keyframes signal {
+    to {
+      stroke-dashoffset: -24;
+    }
+  }
+  --animate-tile: tile 2.4s var(--ease-out) infinite;
+  @keyframes tile {
+    0%,
+    100% {
+      opacity: 0.3;
+    }
+    40% {
+      opacity: 1;
+    }
+  }
+
   /* layout breakpoints from DESIGN.md (used as max-nav: / max-compact:) */
   --breakpoint-compact: 45rem; /* 720px: single column */
   --breakpoint-nav: 68.75rem; /* 1100px: sidebar becomes a drawer */

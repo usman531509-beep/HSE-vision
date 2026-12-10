@@ -1,9 +1,10 @@
-/* 7-day heat prediction: hourly weather to WBGT, then each area's peak and risk score per day.
+/* 7-day heat prediction: hourly weather to Liljegren WBGT, then each area's peak and risk score per day.
    Uses the same WBGT maths and scoring as the shift grid, so the outlook and the rest of the page agree. */
 import { areas, type HeatArea } from '../data';
 import { dayLabel } from '../dates';
-import { scoreFrom } from '../engine';
-import { roundWbgt, wbgtFromWeather, WORK_REST, workRest, type WorkRest } from '../wbgt';
+import { exposureOf, scoreFrom } from '../engine';
+import { roundWbgt, WORK_REST, workRest, type WorkRest } from '../wbgt';
+import { wbgtHours } from '../weather-wbgt';
 import { CONFIDENT_DAYS } from './config';
 import type { WeatherSeries } from './series';
 
@@ -37,17 +38,19 @@ export interface DayOutlook {
 }
 
 function predictDay(series: WeatherSeries, d: number): DayOutlook {
-  const site = Array.from({ length: HOURS }, (_, h) => wbgtFromWeather(series.temp[d * HOURS + h], series.rh[d * HOURS + h]));
-  const peakHour = site.indexOf(Math.max(...site));
+  const day = wbgtHours(series, d * HOURS, HOURS);
+  // Each area reads the WBGT it works in (shade indoors, sun outdoors) plus its own heat.
+  const hourly = (area: HeatArea): number[] => day[exposureOf(area)].map((w) => w + area.offset);
   const ranked = areas
     .map((area): AreaOutlook => {
-      const wbgt = roundWbgt(site[peakHour] + area.offset);
+      const wbgt = roundWbgt(Math.max(...hourly(area)));
       // Jobs are only planned two days out, so the score uses each area's routine work.
       return { area, wbgt, band: workRest(wbgt), score: scoreFrom(area, wbgt).score };
     })
     .sort((a, b) => b.score - a.score);
   const hottest = ranked.reduce((m, a) => (a.wbgt > m.wbgt ? a : m));
-  const at = site.map((w) => roundWbgt(w + hottest.area.offset));
+  const raw = hourly(hottest.area);
+  const at = raw.map(roundWbgt);
   const hot = at.flatMap((w, h) => (w >= CONTROL_FROM ? [h] : []));
   return {
     index: d,
@@ -56,7 +59,7 @@ function predictDay(series: WeatherSeries, d: number): DayOutlook {
     confident: d < CONFIDENT_DAYS,
     areas: ranked,
     hottest,
-    peakHour,
+    peakHour: raw.indexOf(Math.max(...raw)),
     hours: at.map(workRest),
     controlHours: hot.length,
     stopHours: at.filter((w) => w >= STOP_FROM).length,

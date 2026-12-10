@@ -1,6 +1,6 @@
 'use client';
 
-import { DAYS, SHIFTS } from '@/lib/heat/data';
+import { DAY_NAMES, SHIFTS } from '@/lib/heat/data';
 import { cellKey, WEIGHTS, type Cell } from '@/lib/heat/engine';
 import { refId, refTitle } from '@/lib/heat/refs';
 import { fmtWbgt, workRest } from '@/lib/heat/wbgt';
@@ -45,7 +45,7 @@ function Part({ label, value, weight, note }: { label: string; value: number; we
 function Breakdown({ c }: { c: Cell }) {
   return (
     <div className="flex flex-col gap-2 rounded-md bg-sunk px-4 py-4">
-      <div className={eyebrow}>{c.area.zone} · Shift {c.shift.id} · {DAYS[c.day].label}</div>
+      <div className={eyebrow}>{c.area.zone} · Shift {c.shift.id} · {DAY_NAMES[c.day]}</div>
       <div className="flex items-end justify-between gap-2">
         <Num value={c.score} unit="/100" className="text-[40px]" />
         <Chip tone={lvl(c.score)}>{lvlName(c.score)}</Chip>
