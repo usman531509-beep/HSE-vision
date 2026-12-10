@@ -9,9 +9,9 @@ import type { LiveStatus } from '@/lib/camera/types';
 import type { Tone } from '@/lib/data';
 
 export const LIVE_STATE: Record<LiveStatus['state'], { label: string; tone: Tone }> = {
-  live: { label: 'Live', tone: 'low' },
+  live: { label: 'Watching', tone: 'low' },
   connecting: { label: 'Connecting', tone: 'watch' },
-  error: { label: 'Problem', tone: 'act' },
+  error: { label: 'No picture', tone: 'act' },
   off: { label: 'Not running', tone: 'off' },
   stopped: { label: 'Stopped', tone: 'off' },
 };

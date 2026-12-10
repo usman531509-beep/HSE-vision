@@ -13,6 +13,7 @@ import stitching from './tracks/stitching-1.json';
 import ramp from './tracks/ramp-1.json';
 import rampObjects from './tracks/ramp-1-objects.json';
 import { CHECK_FPS } from './constants';
+// Keep clip paths under the folder isSampleClip (constants.ts) recognises.
 import { GEARS } from './labels';
 import type { Camera, GearCheck, Gear, ObjectTracks, Tracks, Video, Zone } from './types';
 

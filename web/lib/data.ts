@@ -7,7 +7,6 @@ export type CheckState = 'ok' | 'no' | 'wait' | 0 | 1;
 export type Check = [CheckState, string];
 
 export interface Zone { name: string; score: number; cause: string; cams: string; sensors: string; permit: string; lockout: string; action: string }
-export interface Cam { id: string; name: string; zone: string; sev: Sev; status: string; summary: string; img?: string; credit?: string; boxes: { label: string; sev: Sev; l: number; t: number; w: number; h: number }[] }
 export interface Incident { id: string; date: string; time: string; type: 'Incident' | 'Near-miss'; sev: Sev; zone: string; stage: number; title: string; what: string; source: string; causes: string[]; clauses: [string, string, string][]; draft: string }
 export interface Standard { name: string; pct: number; covered: string; scope: string; next: string; nextNote: string; clauses: [string, string, string, string][]; gaps: [string, string, string][] }
 /** [label, value, unit, note] */
@@ -59,56 +58,11 @@ export const waste: Kpi[] = [['Pellets spilled', '6.4', 'kg', '3 spills, all cle
 export const audit: [string, number, string][] = [['ISO 45001 · worker safety', 92, 'Press 3 risk assessment update'], ['ISO 14001 · environment', 86, 'October waste register sign-off']];
 
 /* ---------- Live floor ---------- */
-export const floorStats: [string, string][] = [['17', 'of 18 cameras online'], ['64', 'sensors reporting'], ['23', 'people on the floor']];
-/* Footage: free Unsplash photos (Unsplash License) standing in for camera feeds.
-   Box positions are % of the 16:9 view, placed on the people and machines in each photo. */
-export const cams: Cam[] = [
-  { id: 'CAM 03', name: 'Press 3', zone: 'Press hall', sev: 'High', status: 'Danger zone · machine stopped', summary: 'Hand detected inside the press guard while the machine was live. No permit, no lockout. Machine stopped in 0.6 s.',
-    img: '/footage/cam-03.jpg', credit: 'unsplash.com/photos/E-f9Rfhw7aw',
-    boxes: [{ label: 'Person · hand in zone', sev: 'High', l: 45, t: 34, w: 20, h: 44 }, { label: 'Press 3 · live', sev: 'Medium', l: 65, t: 58, w: 34, h: 40 }] },
-  { id: 'CAM 05', name: 'Packing 4B', zone: 'Zone 4', sev: 'High', status: 'Safety gear missing', summary: 'Two workers at station 4B without gloves. Line lead alerted.',
-    img: '/footage/cam-05.jpg', credit: 'unsplash.com/photos/4tioh0Q7t_M',
-    boxes: [{ label: 'No gloves', sev: 'High', l: 10, t: 42, w: 14, h: 44 }, { label: 'No gloves', sev: 'High', l: 74, t: 47, w: 12, h: 30 }] },
-  { id: 'CAM 07', name: 'Conveyor', zone: 'Zone 7', sev: 'High', status: 'Spill detected', summary: 'Pellet spill next to the conveyor, about 1.2 m². Cleanup task sent.',
-    img: '/footage/cam-07.jpg', credit: 'unsplash.com/photos/h2rWePLKxvs',
-    boxes: [{ label: 'Spill · pellets', sev: 'High', l: 34, t: 70, w: 22, h: 18 }] },
-  { id: 'CAM 09', name: 'Dock 1', zone: 'Dock 1', sev: 'Medium', status: 'Forklift close to person', summary: 'Forklift passed 0.8 m from a pedestrian outside the walkway.',
-    img: '/footage/cam-09.jpg', credit: 'unsplash.com/photos/S-3AnKlICmY',
-    boxes: [{ label: 'Forklift', sev: 'Medium', l: 50, t: 4, w: 36, h: 94 }, { label: 'Person · 0.8 m', sev: 'Medium', l: 21, t: 20, w: 20, h: 56 }] },
-  { id: 'CAM 11', name: 'Line 2 · Molder 2', zone: 'Line 2', sev: 'Low', status: 'Permit verified', summary: 'Technician inside the guard under a valid permit, lockout applied. No alert.',
-    img: '/footage/cam-11.jpg', credit: 'unsplash.com/photos/NixrmlDt-6E',
-    boxes: [{ label: 'Technician · permit OK', sev: 'Low', l: 57, t: 10, w: 31, h: 88 }] },
-  { id: 'CAM 12', name: 'Tank B', zone: 'Tank farm', sev: 'Medium', status: 'Watching temperature', summary: 'No people near Tank B. Temperature is being tracked by sensors.',
-    img: '/footage/cam-12.jpg', credit: 'unsplash.com/photos/Tt706Y38bgg', boxes: [] },
-  { id: 'CAM 14', name: 'Intake', zone: 'Zone 1', sev: 'Low', status: 'All clear', summary: 'Normal activity. Inspection passed at 14:30.',
-    img: '/footage/cam-14.jpg', credit: 'unsplash.com/photos/F2C_mSrb6iM',
-    boxes: [{ label: 'Person · gear OK', sev: 'Low', l: 56, t: 48, w: 13, h: 42 }] },
-  { id: 'CAM 16', name: 'Compressor room', zone: 'Utilities', sev: 'Off', status: 'Offline since 17:12', summary: 'Camera offline. Maintenance ticket raised; sensors still reporting.', boxes: [] },
-];
 /** name, col, row, colSpan, rowSpan, sev, people */
 export const plan: [string, number, number, number, number, Sev, number][] = [
   ['Zone 1 · Intake', 1, 1, 1, 1, 'Low', 3], ['Line 2 · Molders', 2, 1, 2, 1, 'Low', 5], ['Tank B', 4, 1, 1, 1, 'Medium', 0],
   ['Press 3', 1, 2, 2, 1, 'High', 2], ['Zone 4 · Packing', 3, 2, 1, 1, 'High', 6], ['Compressor', 4, 2, 1, 1, 'Medium', 1],
   ['Zone 7 · Conveyor', 1, 3, 2, 1, 'High', 2], ['Dock 1', 3, 3, 2, 1, 'Medium', 4],
-];
-export const sensors: { label: string; value: string; unit: string; state: string; sev: Sev; where: string; v: number[] }[] = [
-  { label: 'Power draw', value: '412', unit: 'kW', state: 'Normal', sev: 'Low', where: 'Whole hall · 6% above plan', v: [380, 390, 402, 398, 410, 405, 415, 420, 408, 400, 410, 412] },
-  { label: 'Compressed air', value: '6.4', unit: 'bar', state: 'Leak', sev: 'Medium', where: 'Line 2 header · pressure falling', v: [7.0, 7.0, 6.9, 6.9, 6.8, 6.8, 6.7, 6.6, 6.6, 6.5, 6.5, 6.4] },
-  { label: 'Tank B temperature', value: '74', unit: '°C', state: 'Rising', sev: 'Medium', where: 'Limit 85 °C · +2 °C per hour', v: [64, 65, 66, 67, 68, 69, 70, 71, 72, 72, 73, 74] },
-  { label: 'Flammable gas', value: '2', unit: '% LEL', state: 'Normal', sev: 'Low', where: 'Tank farm · alarm at 10%', v: [2, 2, 3, 2, 2, 2, 3, 2, 2, 2, 2, 2] },
-  { label: 'Vibration, Press 2', value: '4.1', unit: 'mm/s', state: 'Watch', sev: 'Medium', where: 'Bearing wear likely · trend up', v: [2.8, 2.9, 3.0, 3.1, 3.3, 3.4, 3.5, 3.7, 3.8, 3.9, 4.0, 4.1] },
-  { label: 'Lockout switches', value: '3', unit: 'of 3', state: 'Engaged', sev: 'Low', where: 'Molder 2, Compressor, Chiller', v: [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3] },
-];
-export const machineState: Record<string, Sev> = { Running: 'Low', Stopped: 'High', 'Locked out': 'Off', Idle: 'Medium' };
-export const machines: [string, string, string, string, string, string][] = [
-  ['Press 1', 'Press hall', 'Running', '38 kW', '61 °C', 'Guard closed'],
-  ['Press 2', 'Press hall', 'Running', '41 kW', '66 °C', 'Guard closed'],
-  ['Press 3', 'Press hall', 'Stopped', '0 kW', '58 °C', 'Guard opened · no lockout'],
-  ['Molder 1', 'Line 2', 'Running', '55 kW', '212 °C', 'Guard closed'],
-  ['Molder 2', 'Line 2', 'Locked out', '0 kW', '96 °C', 'Locked out · permit PTW-1182'],
-  ['Molder 3', 'Line 2', 'Idle', '9 kW', '180 °C', 'Guard closed · idle 42 min'],
-  ['Conveyor', 'Zone 7', 'Running', '7 kW', '—', 'Spill nearby'],
-  ['Compressor', 'Utilities', 'Running', '74 kW', '48 °C', 'Leak on header'],
 ];
 
 /* ---------- Incidents ----------

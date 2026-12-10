@@ -1,20 +1,32 @@
 'use client';
 
+/* Cameras: one page, two tabs. Live shows the camera wall once a camera is connected, and a short "get started" with
+   sample footage before that, so a first visit explains itself. Recorded videos is the analysis of uploaded clips. */
+import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
-import { floorStats } from '@/lib/data';
-import { cx, PageHead, Panel, segBtn, segWrap } from '../ui';
+import { liveOnly } from '@/lib/camera/rule-modes';
+import { hrefOf } from '@/lib/pages';
 import { useCamera } from '../camera/state';
+import { BigStat } from '../figures';
+import { btn, Chip, Icon, PageHead, Panel, segBtn, segWrap } from '../ui';
 import { CameraBody, CameraHeaderStats, CameraHeaderTools } from './camera';
+import { GetStarted } from './camera/get-started';
 import { LiveFeedsCard } from './camera/live-feeds';
-import { SampleFloor } from './camera/sample-floor';
+import { SampleWall } from './camera/sample-wall';
 
-const TABS = [['live', 'Live'], ['recorded', 'Recorded analysis']] as const;
+const TABS = [['live', 'Live cameras'], ['recorded', 'Recorded videos']] as const;
 type Tab = (typeof TABS)[number][0];
+
+const DESC: Record<'start' | 'sample' | 'yours' | 'recorded', string> = {
+  start: 'Turn the cameras you already have into a safety helper. It spots missing safety gear and people in no-go areas, and asks you to check each one.',
+  sample: 'Sample cameras playing example footage, to show how the wall works once your own cameras are connected.',
+  yours: 'Your cameras, live. Each one checks people for safety gear and no-go areas, and raises an alert for you to check.',
+  recorded: 'Upload a video and see what the checks find in it. Every finding waits for a person to confirm it.',
+};
 
 function TabBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
   return (
-    // self-start: inside the stretching column the bar would otherwise grow as wide as the row below it.
-    <div className={cx(segWrap, 'self-start')} role="tablist" aria-label="Cameras view">
+    <div className={segWrap} role="tablist" aria-label="Cameras view">
       {TABS.map(([key, label]) => (
         <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={segBtn}>
           {label}
@@ -24,27 +36,62 @@ function TabBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
   );
 }
 
+/** How many cameras are on and how many live alerts wait for a person, with the way to them. */
+function LiveStats() {
+  const { cameras, events } = useCamera();
+  const connected = cameras.filter((c) => c.streamUrl);
+  const on = connected.filter((c) => c.liveOn).length;
+  const open = liveOnly(events).filter((e) => e.videoId.startsWith('live-') && e.review === 'needs_review').length;
+  return (
+    <div className="flex flex-wrap gap-x-10 gap-y-4" data-tour="cam-live-stats">
+      <BigStat value={on} unit={`of ${connected.length}`} label="Cameras on" badge={<Chip tone={on ? 'low' : 'off'}>{on ? 'Watching' : 'All off'}</Chip>} />
+      <BigStat
+        value={open} label="Alerts to check"
+        badge={open
+          ? <Link href={hrefOf('triage')} className="inline-flex items-center gap-1 text-[13px] font-medium underline decoration-line-2 underline-offset-4 hover:decoration-ink">Check them<Icon name="send" className="size-3.5" /></Link>
+          : <Chip tone="low">All clear</Chip>}
+      />
+    </div>
+  );
+}
+
+/* What the Live tab shows. It opens on the first-visit view so the whole flow can be shown from the start; the switch
+   moves to the sample wall (example footage) or the cameras really connected. */
+const VIEWS = [['start', 'First visit'], ['sample', 'Sample cameras'], ['yours', 'Your cameras']] as const;
+type LiveView = (typeof VIEWS)[number][0];
+const DEFAULT_VIEW: LiveView = 'start';
+
+function ViewSwitch({ view, setView, hasLive }: { view: LiveView; setView: (v: LiveView) => void; hasLive: boolean }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2.5" data-tour="cam-view">
+      <span className="text-[12.5px] text-muted" id="cam-view-label">Show</span>
+      <div className={segWrap} role="group" aria-labelledby="cam-view-label">
+        {VIEWS.filter(([key]) => key !== 'yours' || hasLive).map(([key, label]) => (
+          <button key={key} type="button" className={segBtn} aria-pressed={view === key} onClick={() => setView(key)}>{label}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function CamerasView() {
   const [tab, setTab] = useState<Tab>('live');
-  const { selectCamera, cameras } = useCamera();
-  const connected = cameras.filter((c) => c.streamUrl).length;
+  const [view, setView] = useState<LiveView>(DEFAULT_VIEW);
+  const { selectCamera, cameras, setSetupFocus } = useCamera();
+  const hasLive = cameras.some((c) => c.streamUrl);
   const openRecorded = (cameraId: string) => { selectCamera(cameraId); setTab('recorded'); };
   const live = tab === 'live';
+  // "Your cameras" needs a connected camera; without one it falls back to the first visit.
+  const shown: LiveView = view === 'yours' && !hasLive ? 'start' : view;
+  const firstVisit = live && shown === 'start';
 
   const tools: ReactNode = (
     <div className="flex flex-col gap-3">
-      <TabBar tab={tab} setTab={setTab} />
-      {/* Same height on both tabs (the camera picker is the taller one), so the content below starts at the same place. */}
-      <div className="flex min-h-11 items-center">
-        {live ? (
-          <div className="flex flex-wrap gap-[18px] text-[13px] text-muted">
-            {connected ? <span><b className="mr-1 font-semibold text-ink tabular-nums">{connected}</b>{connected === 1 ? 'camera' : 'cameras'} connected</span> : null}
-            {floorStats.map((f) => <span key={f[1]}><b className="mr-1 font-semibold text-ink tabular-nums">{f[0]}</b>{f[1]}</span>)}
-          </div>
-        ) : (
-          <CameraHeaderTools />
-        )}
+      <div className="flex flex-wrap items-center gap-2">
+        <TabBar tab={tab} setTab={setTab} />
+        {firstVisit ? null : <Link href={hrefOf('camera-setup')} className={btn('light')} onClick={() => setSetupFocus(false)}>Camera setup</Link>}
       </div>
+      {live ? <ViewSwitch view={shown} setView={setView} hasLive={hasLive} /> : <CameraHeaderTools />}
     </div>
   );
 
@@ -52,20 +99,18 @@ export function CamerasView() {
     <>
       <PageHead
         title="Cameras"
-        desc={live
-          ? 'A live wall of every camera, with detection boxes for what each one sees right now.'
-          : 'Analyse recorded site video for people, safety gear and restricted-area entry, and review what it finds.'}
+        desc={live ? DESC[shown] : DESC.recorded}
         tools={tools}
-        aside={live ? undefined : <CameraHeaderStats />}
+        aside={live ? (shown === 'yours' ? <LiveStats /> : undefined) : <CameraHeaderStats />}
       />
-      <div key={tab} className="motion-safe:animate-tab-in">
-        {live ? (
+      <div key={`${tab}-${shown}`} className="motion-safe:animate-tab-in">
+        {!live ? <CameraBody /> : (
           <Panel>
-            {/* Real cameras only once one is connected; the sample floor always shows, so the online preview has a full page. */}
-            {connected ? <LiveFeedsCard onOpen={openRecorded} /> : null}
-            <SampleFloor />
+            {shown === 'yours' ? <LiveFeedsCard onOpen={openRecorded} />
+              : shown === 'sample' ? <SampleWall onOpen={openRecorded} />
+                : <GetStarted onTrySamples={() => setView('sample')} />}
           </Panel>
-        ) : <CameraBody />}
+        )}
       </div>
     </>
   );

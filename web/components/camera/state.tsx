@@ -30,13 +30,17 @@ interface CameraApi extends CameraData, Selection {
   setRuleMode: (type: EventType, mode: RuleMode) => void;
   /** Resolves true when saved; on failure the reason is shown in the notice bar. */
   saveCamera: (c: Camera) => Promise<boolean>;
-  addCamera: () => Promise<void>;
+  /** Resolves true when added; the new camera is then selected. */
+  addCamera: () => Promise<boolean>;
   deleteCamera: (id: string) => Promise<boolean>;
   saveZone: (cameraId: string, name: string, kind: ZoneKind, points: Point[]) => Promise<boolean>;
   renameZone: (id: string, name: string) => Promise<boolean>;
   deleteZone: (id: string) => Promise<boolean>;
   deleteVideo: (id: string) => Promise<boolean>;
   upload: (cameraId: string, file: File) => Promise<void>;
+  /** Camera setup shows only the chosen camera, for a first camera added from Get started, instead of every camera. */
+  setupFocus: boolean;
+  setSetupFocus: (on: boolean) => void;
   /** Re-reads everything from the server, e.g. after a live clip arrived. Keeps the current selection. */
   reload: () => void;
 }
@@ -53,6 +57,7 @@ export function CameraProvider({ children }: { children: ReactNode }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [sel, setSel] = useState<Selection>({ camId: '', videoId: null, eventId: null });
   const [notice, setNotice] = useState<string | null>(null);
+  const [setupFocus, setSetupFocus] = useState(false);
 
   const load = useCallback(() => {
     setLoadError(null);
@@ -115,7 +120,7 @@ export function CameraProvider({ children }: { children: ReactNode }) {
       return data.readOnly;
     };
     return {
-      ...data, ...sel, events, sightings, camera, reload: load,
+      ...data, ...sel, events, sightings, camera, reload: load, setupFocus, setSetupFocus,
       video: data.videos.find((v) => v.id === sel.videoId) ?? null,
       selectCamera: (id) => setSel({ camId: id, videoId: firstVideoOf(data.videos, id), eventId: null }),
       selectVideo: (id) => setSel((s) => ({ ...s, videoId: id, eventId: null })),
@@ -144,9 +149,9 @@ export function CameraProvider({ children }: { children: ReactNode }) {
       saveCamera: async (c) => !previewOnly() && cameraApi.saveCamera(c)
         .then((saved) => { patchData((d) => ({ cameras: d.cameras.map((x) => (x.id === saved.id ? saved : x)) })); void reloadEvents(); return true; })
         .catch((err: Error) => { fail('Camera not saved')(err); return false; }),
-      addCamera: async () => { if (!previewOnly()) await cameraApi.addCamera()
-        .then((cam) => { patchData((d) => ({ cameras: [...d.cameras, cam] })); setSel({ camId: cam.id, videoId: null, eventId: null }); })
-        .catch(fail('Camera not added')); },
+      addCamera: async () => !previewOnly() && cameraApi.addCamera()
+        .then((cam) => { patchData((d) => ({ cameras: [...d.cameras, cam] })); setSel({ camId: cam.id, videoId: null, eventId: null }); return true; })
+        .catch((err: Error) => { fail('Camera not added')(err); return false; }),
       saveZone: async (cameraId, name, kind, points) => !previewOnly() && cameraApi.addZone(cameraId, name, kind, points)
         .then((z) => { patchData((d) => ({ zones: [...d.zones, z] })); void reloadEvents(); return true; })
         .catch((err: Error) => { fail('Area not saved')(err); return false; }),
@@ -201,7 +206,7 @@ export function CameraProvider({ children }: { children: ReactNode }) {
         }
       },
     };
-  }, [data, sel, events, sightings, load, patchData, putVideo, reloadEvents, fail]);
+  }, [data, sel, events, sightings, setupFocus, load, patchData, putVideo, reloadEvents, fail]);
 
   if (!api) return <LoadPanel error={loadError ?? (data && !data.cameras.length ? 'No cameras are set up yet.' : null)} onRetry={load} />;
   return (

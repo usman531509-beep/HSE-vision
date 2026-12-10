@@ -30,6 +30,13 @@ export const SUBPAGES: { id: string; href: string; title: string; parent: string
   { id: 'camera-setup', href: '/camera/setup', title: 'Camera setup', parent: 'cameras' },
 ];
 
+/** A page's address by its id, so links never repeat a path. */
+export function hrefOf(id: string): string {
+  const page = [...PAGES, ...SUBPAGES].find((p) => p.id === id);
+  if (!page) throw new Error(`No page with id ${id}`);
+  return page.href;
+}
+
 /** The page at a path: its id (tour), title, and the nav item to highlight. */
 export function pageForPath(pathname: string): { id: string; title: string; nav: string } {
   const sub = SUBPAGES.find((p) => p.href === pathname);

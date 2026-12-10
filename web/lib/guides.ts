@@ -47,18 +47,31 @@ export const GUIDES: Guide[] = [
   },
   {
     id: 'cameras', title: 'Cameras', href: '/camera',
-    summary: 'One place for cameras: a Live wall of what every camera sees now, and Recorded analysis that checks uploaded clips for people, safety gear and restricted-area entry.',
+    summary: 'Cameras watch the floor for missing safety gear, people in no-go areas and vehicles in walkways, and send an alert with the clip for a person to check. Live cameras shows what they see now; Recorded videos checks clips you upload.',
     tasks: [
-      { title: 'Watch the live wall', steps: ['Open the Live tab.', 'Every camera shows as a tile with detection boxes — red breaks a rule, amber is a warning, green is fine.', 'Sensors and the floor plan below cover the rest of the floor.'] },
-      { title: 'Review a recorded event', steps: ['Open the Recorded analysis tab and pick a camera.', 'Select an event in the list; the video jumps to that moment.', 'Check the evidence frame, then Confirm or mark it a false alarm.'] },
-      { title: 'Draw a restricted area', steps: ['In Recorded analysis, select Camera setup.', 'Click the picture to place at least three corners, name the area and Save.'] },
-      { title: 'Connect a live camera', steps: ['Open Camera setup and pick the camera with the Camera menu at the top.', 'Under Live picture from, choose what it is: Recorder or IP camera, Webcam or phone through OBS, or I have the camera’s address.', 'For a recorder, select Find cameras on this network (or type its IP address), then enter its login and pick which camera on it.', 'Select Check the picture. You see a picture from the camera, or what to fix in plain words.', 'Select Save camera. The status under the picture turns Live, the camera appears on the Camera wall, and clips with events are saved for review.'] },
-      { title: 'Analyse a new video', steps: ['Select Upload video and choose an MP4, MOV or WebM up to 2 minutes.', 'When it finishes, people are boxed and entries and possible missing gear are listed.'] },
+      { title: 'Connect your first camera', steps: [
+        'Open Cameras. The Live cameras tab opens on First visit.',
+        'Select Connect your first camera. Camera setup opens on the new camera only.',
+        'Step 1: type a name, for example Gate 2 camera, and where it is, for example Main gate.',
+        'Step 2: choose where the picture comes from (see the next task), then select Check the picture.',
+        'Step 3: tick the safety gear everyone must wear, then select Save camera in the bar at the bottom.',
+      ] },
+      { title: 'Choose where the picture comes from', steps: [
+        'Recorder or IP camera: you have CCTV, a recorder box (DVR or NVR) or a network camera, for example a Hikvision recorder in the security room. Have its IP address and the login you use on its screen ready, or select Find cameras on this network.',
+        'Webcam or phone, through OBS: no CCTV, only a laptop webcam or a phone, for a trial or a demo. Install OBS (free) and copy the server and key shown into its Stream settings.',
+        'I have the camera’s address: the installer or manual gave you an address that starts with rtsp://, for example rtsp://admin:password@192.168.1.70:554/stream1. Paste it.',
+        'No live picture: no camera to connect yet, only recorded clips. Upload a video in step 5 instead.',
+        'Not sure? Each choice in step 2 says who it is for, and the one you pick shows an example and what to have ready.',
+      ] },
+      { title: 'Draw a no-go area', steps: ['In Camera setup, go to step 4, No-go areas.', 'Click the picture to place at least three corners, name the area and select Save area. It is kept straight away.'] },
+      { title: 'Check alerts', steps: ['On Live cameras, select Check them under Alerts to check, or Open under a camera.', 'Look at the clip, then confirm it or mark it a false alarm.'] },
+      { title: 'Analyse a recorded video', steps: ['In Camera setup, step 5, select Upload video and choose an MP4, MOV or WebM up to 2 minutes.', 'When it finishes, open Recorded videos: people are boxed and each alert is listed for review.'] },
     ],
     tips: [
+      'Show at the top of Live cameras switches between First visit, Sample cameras (example footage) and Your cameras.',
+      'In Camera setup, Show: This camera only hides the other cameras; All cameras shows them all.',
       'person-1, person-2 and so on are tracking numbers for one video only, not names.',
       'Missing gear shows as possible until a person confirms it; the camera angle can hide gear.',
-      'On the Live tab, Connected cameras are real streams; the camera wall below them is sample footage.',
     ],
   },
   {

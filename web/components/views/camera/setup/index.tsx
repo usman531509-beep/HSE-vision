@@ -1,84 +1,94 @@
 'use client';
 
+/* Camera setup: the cameras on the left, the chosen one on the right as numbered steps. Three steps make a camera
+   work (name, picture, gear); areas and videos are optional; rarely changed settings and site-wide rules are folded. */
 import Link from 'next/link';
-import { useState } from 'react';
-import { GEAR_LABEL, PROCESSING } from '@/lib/camera/labels';
+import { useCallback, useState } from 'react';
+import { cameraState, REQUIRED_STEPS, setupProgress } from '@/lib/camera/setup-progress';
+import { hrefOf } from '@/lib/pages';
 import { useCamera } from '../../../camera/state';
-import { BigStat } from '../../../figures';
-import { btn, Card, Chip, Foot, Icon, link, PageHead, Panel, Table } from '../../../ui';
-import { UploadButton } from '../upload-button';
+import { useConfirm } from '../../../confirm';
+import { Chip, cx, Foot, link, meta, PageHead, segBtn, segWrap } from '../../../ui';
 import { CameraForm } from './camera-form';
-import { CameraPicker } from './camera-picker';
+import { CameraList } from './camera-list';
 import { RulesCard } from './rules-card';
 import { VideosCard } from './videos-card';
 import { ZoneEditor } from './zone-editor';
 
-const twoCols = 'grid grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] gap-4 max-nav:grid-cols-1';
+const NEXT_STEP = ['Give it a name and say where it is.', 'Choose where its picture comes from.', 'Tick the safety gear to check.'];
+
+/** The chosen camera's name, state and what to do next. */
+function CameraSummary() {
+  const { camera, zones, videos } = useCamera();
+  const p = setupProgress(camera, zones, videos);
+  const st = cameraState(camera, videos);
+  const next = [p.placed, p.picture, p.gear].findIndex((ok) => !ok);
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-3 px-1">
+      <div className="min-w-0">
+        <h2 className="flex flex-wrap items-center gap-2.5 text-[24px] leading-tight font-normal tracking-[-0.02em]">{camera.name}<Chip tone={st.tone}>{st.label}</Chip></h2>
+        <p className={cx(meta, 'mt-1')}>{next < 0 ? 'Ready. It checks everything you set below.' : `Next: ${NEXT_STEP[next]}`}</p>
+      </div>
+      <div className="flex items-center gap-2.5" aria-label={`${p.done} of ${REQUIRED_STEPS} steps done`}>
+        <span className="flex gap-1" aria-hidden="true">
+          {Array.from({ length: REQUIRED_STEPS }, (_, i) => <span key={i} className={cx('h-1.5 w-8 rounded-full', i < p.done ? 'bg-low' : 'bg-track')} />)}
+        </span>
+        <span className="text-[12.5px] font-medium text-ink-2 tabular-nums">{p.done} of {REQUIRED_STEPS} done</span>
+      </div>
+    </div>
+  );
+}
+
+/** Only the chosen camera (a first camera, from Get started), or every camera with the site-wide rules. */
+function FocusSwitch() {
+  const { setupFocus, setSetupFocus } = useCamera();
+  return (
+    <div className="flex flex-wrap items-center gap-2.5" data-tour="setup-focus">
+      <span className="text-[12.5px] text-muted" id="setup-focus-label">Show</span>
+      <div className={segWrap} role="group" aria-labelledby="setup-focus-label">
+        <button type="button" className={segBtn} aria-pressed={setupFocus} onClick={() => setSetupFocus(true)}>This camera only</button>
+        <button type="button" className={segBtn} aria-pressed={!setupFocus} onClick={() => setSetupFocus(false)}>All cameras</button>
+      </div>
+    </div>
+  );
+}
 
 export function CameraSetupView() {
-  const { cameras, zones, videos, camera, addCamera } = useCamera();
-  const [adding, setAdding] = useState(false);
-  const ready = cameras.filter((c) => videos.some((v) => v.cameraId === c.id && v.status === 'completed')).length;
-
+  const { camera, setupFocus } = useCamera();
+  const confirm = useConfirm();
+  const [dirty, setDirty] = useState(false);
+  const onDirty = useCallback((d: boolean) => setDirty(d), []);
+  const canLeave = async (): Promise<boolean> => !dirty || confirm({
+    danger: true, confirmLabel: 'Leave without saving', title: 'Leave without saving?',
+    body: `Your changes to ${camera.name} are not saved yet. Stay and select Save camera to keep them.`,
+  });
   return (
     <>
       <PageHead
         title="Camera setup"
-        desc="Add a camera, attach a recorded video, draw the areas people must not enter and choose which safety gear to check."
-        tools={
-          <>
-            <Link href="/camera" className={link}>← Back to camera analysis</Link>
-            <CameraPicker />
-            <button type="button" className={btn('dark')} disabled={adding} onClick={() => { setAdding(true); void addCamera().finally(() => setAdding(false)); }} data-tour="setup-add"><Icon name="plus" />Add camera</button>
-          </>
-        }
-        aside={
-          <div className="flex flex-wrap gap-x-10 gap-y-4" data-tour="setup-stats">
-            <BigStat value={cameras.length} label="Cameras" badge={<Chip tone="low">{ready} ready</Chip>} />
-            <BigStat value={zones.length} label="Areas" badge={<Chip tone="off">Drawn</Chip>} />
+        desc={setupFocus
+          ? 'Three steps get your camera working: name it, connect its picture, and choose the safety gear to check.'
+          : 'Pick a camera, or add one, and work down the steps. Three steps get it working; the rest is optional.'}
+        tools={(
+          <div className="flex flex-col items-start gap-3">
+            <Link href={hrefOf('cameras')} className={link}>← Back to Cameras</Link>
+            <FocusSwitch />
           </div>
-        }
+        )}
       />
-      <Panel>
-        <div className={twoCols}>
-          {/* Keys reset each draft when the camera changes; siblings need distinct keys. */}
-          <ZoneEditor key={`zones-${camera.id}`} />
-          <CameraForm key={`form-${camera.id}`} camera={camera} />
+      <div className={setupFocus ? 'mx-auto w-full max-w-[960px]' : 'grid grid-cols-[280px_minmax(0,1fr)] items-start gap-(--gutter) max-nav:grid-cols-1'}>
+        {setupFocus ? null : <CameraList canLeave={canLeave} />}
+        <div className="flex min-w-0 flex-col gap-(--gutter)">
+          <CameraSummary />
+          {/* Keys reset each draft when the camera changes. */}
+          <CameraForm key={`form-${camera.id}`} camera={camera} onDirty={onDirty}>
+            <ZoneEditor key={`zones-${camera.id}`} />
+            <VideosCard />
+          </CameraForm>
+          {setupFocus ? null : <RulesCard />}
+          <Foot left="Changes are saved in the camera database on this server." />
         </div>
-        <VideosCard />
-        <CamerasCard />
-        <RulesCard />
-        <Foot left="Changes are saved in the camera database on this server." right="Areas are drawn on the camera picture, not on a site map." />
-      </Panel>
+      </div>
     </>
-  );
-}
-
-function CamerasCard() {
-  const { cameras, zones, videos, camId, selectCamera } = useCamera();
-  return (
-    <Card tour="setup-cameras" title="Cameras" sub="All cameras at a glance. Pick one here or with the Camera menu at the top to edit it.">
-      <Table head={['Camera', 'Area', 'Video', 'Areas', 'Gear checked', 'Status', '']}>
-        {cameras.map((c) => {
-          const vids = videos.filter((v) => v.cameraId === c.id);
-          const latest = vids[vids.length - 1];
-          return (
-            <tr key={c.id} className={c.id === camId ? '[&_td]:bg-sunk' : undefined}>
-              <td>
-                <button type="button" className="text-left font-medium hover:underline aria-pressed:underline" aria-pressed={c.id === camId} onClick={() => selectCamera(c.id)}>
-                  {c.id} · {c.name}
-                </button>
-              </td>
-              <td>{c.area || '–'}</td>
-              <td className="max-w-[220px] truncate">{latest?.fileName ?? '–'}</td>
-              <td>{zones.filter((z) => z.cameraId === c.id).length}</td>
-              <td>{c.requiredGear.length ? c.requiredGear.map((g) => GEAR_LABEL[g]).join(', ') : '–'}</td>
-              <td>{latest ? <Chip tone={PROCESSING[latest.status].tone}>{PROCESSING[latest.status].label}</Chip> : <Chip tone="off">No video</Chip>}</td>
-              <td className="text-right"><UploadButton cameraId={c.id} kind="light" size="sm" label={latest ? 'Add video' : 'Upload video'} /></td>
-            </tr>
-          );
-        })}
-      </Table>
-    </Card>
   );
 }

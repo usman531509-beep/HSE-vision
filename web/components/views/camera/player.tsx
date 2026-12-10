@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { hrefOf } from '@/lib/pages';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { eventDef, PROCESSING } from '@/lib/camera/labels';
 import { boxesAt, fmtTime } from '@/lib/camera/geometry';
@@ -29,7 +30,7 @@ function StageMessage({ children }: { children: ReactNode }) {
 }
 
 export function PlayerCard() {
-  const { camera, videos, video, selectVideo } = useCamera();
+  const { camera, videos, video, selectVideo, setSetupFocus } = useCamera();
   const camVideos = videos.filter((v) => v.cameraId === camera.id);
 
   return (
@@ -40,7 +41,7 @@ export function PlayerCard() {
       extra={
         <div className="flex flex-wrap items-center gap-2">
           <span className={demoTag}>DEMO DATA</span>
-          <Link href="/camera/setup" className={btn('light', 'sm')} data-tour="cam-setup-link">Camera setup</Link>
+          <Link href={hrefOf('camera-setup')} className={btn('light', 'sm')} data-tour="cam-setup-link" onClick={() => setSetupFocus(false)}>Camera setup</Link>
           <UploadButton cameraId={camera.id} size="sm" />
         </div>
       }
