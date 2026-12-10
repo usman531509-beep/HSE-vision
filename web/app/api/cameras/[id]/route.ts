@@ -19,8 +19,9 @@ export const PUT = handler(async (request: Request, ctx: RouteContext<'/api/came
   if (!parsed.ok) return problem(400, parsed.error);
   const saved = updateCamera(parsed.value);
   if (!saved) return problem(404, `Camera ${id} does not exist.`);
-  const rateChanged = saved.streamUrl !== '' && before.checkFps !== saved.checkFps;
-  if (before.streamUrl !== saved.streamUrl || rateChanged || before.liveOn !== saved.liveOn) await syncStream(saved, new URL(request.url).origin);
+  // The vision service holds the rate and the area (which cameras it links, doc 08) as well as the address.
+  const settingsChanged = saved.streamUrl !== '' && (before.checkFps !== saved.checkFps || before.area !== saved.area);
+  if (before.streamUrl !== saved.streamUrl || settingsChanged || before.liveOn !== saved.liveOn) await syncStream(saved, new URL(request.url).origin);
   return Response.json({ ...saved, streamUrl: maskStreamUrl(saved.streamUrl) });
 }, { write: true });
 

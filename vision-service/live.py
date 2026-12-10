@@ -22,9 +22,12 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+import itertools
+
 import cv2
 import numpy as np
 
+import areas
 import outages
 import outbox
 import packs
@@ -141,14 +144,16 @@ def _box(view, x: int, y: int, w: int, h: int, label: str, color: tuple) -> None
 MISSING_COLOR = (60, 60, 230)  # BGR red: a person the gear model says is missing something
 
 
-def _person_label(tid: int, gear: dict[str, bool]) -> str:
-    missing = [f"no {g}" for g, seen in sorted(gear.items()) if not seen]
-    return f"person {tid}" + (f" - {', '.join(missing)}" if missing else "")
+def _person_label(tid: int, gear: dict[str, bool], also: list[str] = ()) -> str:
+    notes = [f"no {g}" for g, seen in sorted(gear.items()) if not seen] + [f"also {c}" for c in also]
+    return f"person {tid}" + (f" - {', '.join(notes)}" if notes else "")
 
 
-def _annotate(frame, boxes: list, objects: list, check: packs.Checker | None, gear: dict[int, dict[str, bool]]) -> bytes:
+def _annotate(frame, boxes: list, objects: list, check: packs.Checker | None, gear: dict[int, dict[str, bool]],
+              also: dict[int, list[str]]) -> bytes:
     """The live-view picture: frame with person and object boxes and the pack's latest finds, as JPEG. A person the
-    gear model has decided is missing something is boxed red and named with what is missing."""
+    gear model has decided is missing something is boxed red and named with what is missing; a person the area's other
+    cameras saw too is named with them (areas.py)."""
     view = frame.copy()
     if check:
         check.draw(view)
@@ -156,7 +161,7 @@ def _annotate(frame, boxes: list, objects: list, check: packs.Checker | None, ge
         _box(view, x, y, w, h, f"{name} {tid}", OBJECT_COLOR)
     for tid, x, y, w, h, _ in boxes:
         worn = gear.get(tid, {})
-        _box(view, x, y, w, h, _person_label(tid, worn), MISSING_COLOR if False in worn.values() else PERSON_COLOR)
+        _box(view, x, y, w, h, _person_label(tid, worn, also.get(tid, [])), MISSING_COLOR if False in worn.values() else PERSON_COLOR)
     return cv2.imencode(".jpg", view, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
 
 
@@ -213,9 +218,10 @@ class _Segment:
         t = round(max(0.0, at - self.wall_start), 2)
         self.check_events.extend({**e, "t": t} for e in events)
 
-    def finish(self, sprite: pipeline.Sprite) -> dict | None:
+    def finish(self, sprite: pipeline.Sprite, people=lambda renumber, out_dir: []) -> dict | None:
         """Closes the clip. Returns its result, or None (and removes it) when nobody was seen and the pack raised no
-        event (a pack event keeps the clip: a fire in an empty forecourt)."""
+        event (a pack event keeps the clip: a fire in an empty forecourt). `people` lists the clip's people its area's
+        other cameras saw too (areas.clip_people)."""
         seconds = self.seconds
         self._fill_to(seconds)
         self.encoder.stdin.close()
@@ -234,6 +240,7 @@ class _Segment:
             "objects": pipeline.objects_result(self.raw_objects, sample_fps),
             "gear": {"checked": ppe.CHECKED, "sightings": self.votes.results(renumber)} if self.votes else {"checked": [], "sightings": []},
             packs.KEY: self.check.result(self.check_events) if self.check else None,
+            "people": people(renumber, self.dir),
         }
         (self.dir / "result.json").write_text(json.dumps(result, separators=(",", ":")), encoding="utf-8")
         return result
@@ -255,6 +262,7 @@ class StreamConfig:
     callback_url: str
     sprite: dict
     check_fps: float | None = None      # frames checked a second (FR-A2); None: LIVE_FPS. Defaulted so older streams.json loads
+    area: str = ""                      # cameras with the same area are linked (areas.py); empty: this camera works alone
 
     @property
     def rate(self) -> float:
@@ -293,6 +301,11 @@ def _count(objects: list) -> dict[str, int]:
     return counts
 
 
+# Tracker ids restart at 1 with every new detector, so each session's ids are told apart for the linker.
+_sessions = itertools.count(1)
+SESSION_IDS = 1_000_000
+
+
 class Stream:
     """Runs live analysis for one camera until stopped, reconnecting after failures."""
 
@@ -311,6 +324,8 @@ class Stream:
         self._frame_at = 0.0
         self._segment: _Segment | None = None
         self._segment_lock = threading.Lock()   # the pack thread adds events to the clip the analysis thread may be closing
+        self._link: areas.Linker | None = None    # set while live when the camera has an area and the Re-ID model loaded
+        self._tid_base = 0
         self.outage = outages.Tracker(cfg.camera_id)
         self.status.outages_last_day = outages.count_last_day(cfg.camera_id)
         self._thread = threading.Thread(target=self._run, daemon=True, name=f"live-{cfg.camera_id}")
@@ -354,7 +369,17 @@ class Stream:
         return self._frame if self.status.state == "live" else None
 
     def view_jpeg(self, frame) -> bytes:
-        return _annotate(pipeline.letterbox(frame), self._boxes, self._objects, self._check, self._gear)
+        link, boxes = self._link, self._boxes
+        also = {tid: link.also_on(self.cfg.camera_id, self._tid_base + tid) for tid, *_ in boxes} if link else {}
+        return _annotate(pipeline.letterbox(frame), boxes, self._objects, self._check, self._gear, also)
+
+    def _offer(self, frame, boxes: list) -> None:
+        """Hands the frame to the area linker, with this session's tracker ids."""
+        self._link.offer(self.cfg.camera_id, self.cfg.area, frame, [[self._tid_base + b[0], *b[1:]] for b in boxes])
+
+    def _people(self, renumber: dict[int, int], out_dir: Path) -> list[dict]:
+        link, base = self._link, self._tid_base
+        return areas.clip_people(link, self.cfg.camera_id, renumber, lambda tid: base + tid, out_dir) if link else []
 
     def _run_checks(self, check: packs.Checker, done: threading.Event) -> None:
         """The pack's checks on the newest frame, every check.interval_s (never more often than the camera's check
@@ -395,6 +420,9 @@ class Stream:
         with self._segment_lock:
             self._segment = segment
         self._check = check
+        self._tid_base = next(_sessions) * SESSION_IDS
+        self._link = areas.linker() if areas.area_key(self.cfg.area) else None
+        offered = 0.0
         if check:
             threading.Thread(target=self._run_checks, args=(check, done), daemon=True).start()
         self._frame_at = time.monotonic()
@@ -414,6 +442,9 @@ class Stream:
                 self._boxes, self._objects = boxes, objects
                 self.status.state, self.status.people, self.status.objects = "live", len(boxes), _count(objects)
                 self._update_gear(segment, boxes)
+                if self._link and tick - offered >= areas.OFFER_EVERY_S:
+                    self._offer(frame, boxes)
+                    offered = tick
                 if self.outage.down_since:   # back after an outage: log it
                     self.outage.up()
                     self.status.down_since, self.status.outages_last_day = None, outages.count_last_day(self.cfg.camera_id)
@@ -431,6 +462,8 @@ class Stream:
             with self._segment_lock:
                 self._segment = None
             self._boxes, self._objects, self._check = [], [], None
+            if self._link:
+                self._link.forget(self.cfg.camera_id)
             self._gear, self._gear_before, self.status.gear = {}, {}, None
             segment.discard()
 
@@ -448,7 +481,7 @@ class Stream:
     def _send(self, segment: _Segment, sprite: pipeline.Sprite) -> None:
         """Finishes a clip and tells the web app to import it. A clip with nobody in it is dropped. If the app cannot
         be reached, the clip is kept and sent later (outbox.py)."""
-        if segment.finish(sprite) is None:
+        if segment.finish(sprite, self._people) is None:
             return
         url = f"{self.cfg.callback_url}/{segment.video_id}"
         result = outbox.deliver(url)

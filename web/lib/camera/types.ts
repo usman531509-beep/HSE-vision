@@ -122,8 +122,23 @@ interface VideoFields {
   objects?: ObjectTracks;
   /** Safety-gear results; absent for videos analysed before gear checks existed. */
   gear?: GearCheck;
+  /** Live clips only: its people whom other cameras of the same area saw too (doc 08). */
+  people?: PersonLink[];
   credit?: string;
 }
+
+/** One person of a live clip whom the area's other cameras recognised (vision-service/areas.py). */
+export interface PersonLink {
+  /** Person number in this clip (the trackId of its boxes and events). */
+  track: number;
+  /** The area person, the same on every camera of the area while the vision service runs. */
+  person: string;
+  /** The area person's number. */
+  label: number;
+  /** How this person looked on the area's other cameras. */
+  views: PersonView[];
+}
+export interface PersonView { cameraId: string; /** When that crop was taken (ISO). */ at: string; src: string }
 
 /** The safety-gear model's verdict for one tracked person and one gear item. */
 export interface GearSighting { videoId: string; trackId: number; gear: Gear; seen: boolean; confidence: number }
