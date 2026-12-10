@@ -4,10 +4,12 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { RotateCcw } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { INTENTS } from '@/lib/heat/ask';
-import { FORECAST_ISSUED, wbgtSensors } from '@/lib/heat/data';
+import { wbgtSensors } from '@/lib/heat/data';
 import type { LiveReadings } from '@/lib/heat/engine';
+import { siteTime } from '@/lib/heat/site';
 import { EASE_OUT, ENTER, STAGGER } from '../../../motion';
 import { Card, Dot } from '../../../ui';
+import { useSite } from '../site/context';
 import { AgentAvatar } from './avatar';
 import { Composer, ContextPill } from './composer';
 import { AgentMessage, UserBubble } from './message';
@@ -22,7 +24,8 @@ const FADE = 'mask-[linear-gradient(to_bottom,transparent,black_14px,black_calc(
 
 /** Shade, the heat-risk agent (output 3). Mock answers, built from the same live scores the page shows. */
 export function HeatAgent({ live }: { live: LiveReadings }) {
-  const { msgs, phase, ask, stop, reset } = useAgent(live);
+  const { site } = useSite();
+  const { msgs, phase, ask, stop, reset } = useAgent(live, site);
   const still = useReducedMotion() ?? false;
   const thread = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -106,7 +109,7 @@ export function HeatAgent({ live }: { live: LiveReadings }) {
         context={(
           <>
             <ContextPill><Dot tone={sensorsLive ? 'low' : 'off'} className={sensorsLive ? 'animate-pulse' : ''} />{sensorsLive} sensors live</ContextPill>
-            <ContextPill>Forecast {FORECAST_ISSUED}</ContextPill>
+            <ContextPill>Forecast {siteTime(site.issued)}</ContextPill>
           </>
         )}
       />

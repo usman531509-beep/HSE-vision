@@ -1,59 +1,61 @@
 /* Simulated WBGT sensor gateway (server only). Stands in for the LoRa/4G gateway of pilot week 3:
-   readings follow the site forecast plus each area's offset, with sensor noise and an optional hot-spot test. */
+   readings follow the live site forecast at the site's real time, plus each area's offset, with sensor noise
+   and an optional hot-spot test. */
+import { ALARM_FROM } from './alarms';
+import { fmtClock } from './dates';
 import { areas, wbgtSensors, type WbgtSensor } from './data';
 import { HISTORY_LEN, TICK_MS, type History, type Snapshot } from './feed';
-import { forecastWbgt, NOW_HOUR } from './wbgt';
+import type { WeatherSeries } from './outlook/series';
+import { siteClock, siteForecast, type SiteForecast } from './site';
+import { exposureOf } from './engine';
+import { forecastWbgt } from './wbgt';
 
-const SPIKE = { rampMs: 8000, holdMs: 60000, fadeMs: 30000, peak: 3.2 } as const;
+/** A hot-spot test adds at least `peak` °C, and always enough to cross the alarm line, so it shows the whole alarm path in any season. */
+const SPIKE = { rampMs: 8000, holdMs: 60000, fadeMs: 30000, peak: 3.2, overAlarm: 0.8 } as const;
 
-/* Kept on globalThis so the stream route and the spike route share one clock and one set of tests. */
-const g = globalThis as typeof globalThis & { __heatGateway?: { bootMs: number; spikes: Map<string, number> } };
-const state = (g.__heatGateway ??= { bootMs: Date.now(), spikes: new Map<string, number>() });
+/* Kept on globalThis so the stream route and the spike route share one set of tests. */
+const g = globalThis as typeof globalThis & { __heatGateway?: { spikes: Map<string, number> } };
+const state = (g.__heatGateway ??= { spikes: new Map<string, number>() });
 
-const HOUR_MS = 3_600_000;
-
-/** The demo clock starts at the prototype's "now" (18:42) and runs in real time, looping every hour
-    so a long-running server never drifts away from the shift the rest of the prototype shows. */
-function demoHour(ms: number): number {
-  return NOW_HOUR + ((ms - state.bootMs) % HOUR_MS) / HOUR_MS;
-}
-
-function spikeAt(id: string, ms: number): number {
+/** How far into its test a sensor is, 0 to 1. */
+function spikeShare(id: string, ms: number): number {
   const t0 = state.spikes.get(id);
   if (t0 === undefined) return 0;
   const t = ms - t0;
   if (t < 0) return 0;
-  if (t < SPIKE.rampMs) return SPIKE.peak * (t / SPIKE.rampMs);
-  if (t < SPIKE.rampMs + SPIKE.holdMs) return SPIKE.peak;
+  if (t < SPIKE.rampMs) return t / SPIKE.rampMs;
+  if (t < SPIKE.rampMs + SPIKE.holdMs) return 1;
   const fade = 1 - (t - SPIKE.rampMs - SPIKE.holdMs) / SPIKE.fadeMs;
   if (fade <= 0) state.spikes.delete(id);
-  return Math.max(0, SPIKE.peak * fade);
+  return Math.max(0, fade);
 }
 
-export function readingAt(s: WbgtSensor, ms: number): number {
+function readingAt(s: WbgtSensor, ms: number, site: SiteForecast): number {
   const area = areas.find((a) => a.zone === s.area);
   if (!area) throw new Error(`Sensor ${s.id} is placed in unknown area "${s.area}"`);
   // Deterministic noise, so every open browser sees the same reading for the same instant.
   const noise = 0.22 * Math.sin(ms / 9000 + s.phase) + 0.12 * Math.sin(ms / 3100 + 2 * s.phase) + 0.05 * Math.sin(ms / 1100 + 3 * s.phase);
-  const v = forecastWbgt(demoHour(ms)) + area.offset + s.bias + noise + spikeAt(s.id, ms);
+  const base = forecastWbgt(site, site.now, exposureOf(area)) + area.offset + s.bias + noise;
+  const spike = Math.max(SPIKE.peak, ALARM_FROM + SPIKE.overAlarm - base) * spikeShare(s.id, ms);
+  const v = base + spike;
   return Math.round(v * 10) / 10;
 }
 
-function clock(ms: number): string {
-  const h = demoHour(ms) % 24;
-  const total = Math.floor(h * 3600);
-  return [Math.floor(total / 3600), Math.floor(total / 60) % 60, total % 60].map((n) => String(n).padStart(2, '0')).join(':');
+const clock = (ms: number): string => fmtClock(siteClock(ms).hour, true);
+
+/** Every sensor's reading at `ms`, stamped with the site's clock. */
+export function snapshot(ms: number, weather: WeatherSeries): Snapshot {
+  const site = siteForecast(weather, ms);
+  return { at: clock(ms), values: Object.fromEntries(wbgtSensors.map((s) => [s.id, readingAt(s, ms, site)])) };
 }
 
-export function snapshot(ms: number): Snapshot {
-  return { at: clock(ms), values: Object.fromEntries(wbgtSensors.map((s) => [s.id, readingAt(s, ms)])) };
-}
-
-export function history(ms: number): History {
+/** The last HISTORY_LEN ticks, so a new viewer's charts start full. */
+export function history(ms: number, weather: WeatherSeries): History {
   const times = Array.from({ length: HISTORY_LEN }, (_, i) => ms - (HISTORY_LEN - 1 - i) * TICK_MS);
+  const snaps = times.map((t) => snapshot(t, weather));
   return {
-    at: times.map(clock),
-    values: Object.fromEntries(wbgtSensors.map((s) => [s.id, times.map((t) => readingAt(s, t))])),
+    at: snaps.map((s) => s.at),
+    values: Object.fromEntries(wbgtSensors.map((s) => [s.id, snaps.map((x) => x.values[s.id])])),
   };
 }
 

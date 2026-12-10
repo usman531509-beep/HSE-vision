@@ -3,7 +3,6 @@
 import type { Tone } from '@/lib/data';
 import { backtest } from '@/lib/heat/data';
 import { TickBar } from '../../figures';
-import { useHse } from '../../state';
 import { Card, cx, Num } from '../../ui';
 
 /** Months from the pilot (November) to the start of the heat season (May). */
@@ -12,9 +11,7 @@ const MONTHS_TO_SEASON = 6;
 interface Measure { label: string; value: string; n: number; total: number; tone: Tone | 'ink'; rule: string }
 
 /** The proposal's three success measures, each a number over a row of ticks you can count. */
-export function PilotMeasures({ jobs, className }: { jobs: number; className?: string }) {
-  const { s } = useHse();
-  const adopted = Object.values(s.heatDecisions).filter((d) => d === 'yes').length;
+export function PilotMeasures({ jobs, adopted, className }: { jobs: number; adopted: number; className?: string }) {
   const items: Measure[] = [
     { label: 'Accuracy', value: `${Math.round((backtest.flagged / backtest.total) * 100)}%`, n: backtest.flagged, total: backtest.total, tone: 'low', rule: 'border-low' },
     { label: 'Adoption', value: `${adopted}/${jobs}`, n: adopted, total: Math.max(jobs, 1), tone: 'ink', rule: 'border-ink' },

@@ -25,7 +25,6 @@ export interface HseState {
   heatDay: DayIndex;
   /** Selected heat-map cell, as cellKey() builds it. */
   heatCell: string;
-  heatDecisions: Record<string, 'yes' | 'no'>;
 }
 
 const initial: HseState = {
@@ -42,7 +41,6 @@ const initial: HseState = {
   navCollapsed: false,
   heatDay: 1,
   heatCell: '1|Compressor|A',
-  heatDecisions: {},
 };
 
 type Update = Partial<HseState> | ((s: HseState) => Partial<HseState>);

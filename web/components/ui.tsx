@@ -240,6 +240,9 @@ export function KV({ k, v, vClass }: { k: ReactNode; v: ReactNode; vClass?: stri
 }
 
 export const tile = 'rounded-md bg-sunk px-4 py-3.5';
+/** Form fields: filled wells, no borders. */
+export const field = 'h-11 w-full rounded-[8px] bg-sunk px-3.5 text-[13px] text-ink placeholder:text-soft';
+export const fieldLabel = 'text-[12.5px] font-medium text-ink-2';
 
 /* ---------- tables: hairline rows, one divider system ---------- */
 export function Table({ head, children, className }: { head?: string[]; children: ReactNode; className?: string }) {

@@ -1,7 +1,9 @@
 /* HeatShield risk engine: one score per area per shift, from forecast WBGT (or the live sensor
    reading during the current shift), the work planned there and the area's heat-incident history. */
-import { areas, jobs, SHIFT_HOURS, SHIFTS, forecast, wbgtSensors, type DayIndex, type HeatArea, type Job, type JobKind, type Shift, type Workload } from './data';
-import { forecastWbgt, NOW_HOUR } from './wbgt';
+import { areas, jobs, SHIFT_HOURS, SHIFTS, wbgtSensors, type DayIndex, type HeatArea, type Job, type JobKind, type Shift, type Workload } from './data';
+import { equivalentLoad } from './exposure';
+import type { SiteForecast } from './site';
+import { forecastWbgt, hottestHour, type Exposure } from './wbgt';
 
 /** Latest reading per sensor id, °C WBGT. */
 export type LiveReadings = Record<string, number>;
@@ -31,18 +33,26 @@ export interface Cell {
 
 const clamp = (v: number): number => Math.min(100, Math.max(0, v));
 
-export function slotTime(day: DayIndex, shift: Shift): SlotTime {
+/** Indoor areas start from shade WBGT (their own heat is the offset); outdoor areas from WBGT in the sun. */
+export const exposureOf = (area: HeatArea): Exposure => (area.setting === 'Indoor' ? 'shade' : 'sun');
+
+export function slotTime(day: DayIndex, shift: Shift, now: number): SlotTime {
   const start = day * 24 + shift.start;
-  if (NOW_HOUR >= start + SHIFT_HOURS) return 'past';
-  return NOW_HOUR >= start ? 'now' : 'next';
+  if (now >= start + SHIFT_HOURS) return 'past';
+  return now >= start ? 'now' : 'next';
+}
+
+/** The shift running now on day 0, else the next to start (before 06:00 the running night shift began yesterday). */
+export function liveShift(now: number): Shift {
+  return SHIFTS.find((s) => slotTime(0, s, now) === 'now') ?? SHIFTS.find((s) => slotTime(0, s, now) === 'next') ?? SHIFTS[SHIFTS.length - 1];
 }
 
 /** Forecast hours a slot covers, from now onward for the current shift. */
-function slotHours(day: DayIndex, shift: Shift, time: SlotTime): number[] {
+function slotHours(day: DayIndex, shift: Shift, time: SlotTime, site: SiteForecast): number[] {
   const start = day * 24 + shift.start;
-  const from = time === 'now' ? Math.floor(NOW_HOUR) : start;
+  const from = time === 'now' ? Math.floor(site.now) : start;
   const hours: number[] = [];
-  for (let h = from; h < start + SHIFT_HOURS && h < forecast.temp.length; h++) hours.push(h);
+  for (let h = from; h < start + SHIFT_HOURS && h < site.wbgt.sun.length; h++) hours.push(h);
   return hours;
 }
 
@@ -50,6 +60,11 @@ function slotHours(day: DayIndex, shift: Shift, time: SlotTime): number[] {
 export function areaLive(zone: string, live: LiveReadings): number | undefined {
   const values = wbgtSensors.filter((s) => s.area === zone && live[s.id] !== undefined).map((s) => live[s.id]);
   return values.length ? Math.max(...values) : undefined;
+}
+
+/** WBGT now in an area: its hottest sensor, else the forecast for this hour. */
+export function areaNow(area: HeatArea, live: LiveReadings, site: SiteForecast): number {
+  return areaLive(area.zone, live) ?? forecastWbgt(site, site.now, exposureOf(area)) + area.offset;
 }
 
 export function jobExposure(job: Job): number {
@@ -61,21 +76,26 @@ export function heatPart(wbgt: number): number {
   return Math.round(clamp(((wbgt - HEAT_RANGE.floor) / (HEAT_RANGE.ceil - HEAT_RANGE.floor)) * 100));
 }
 
+/** The WBGT the hardest job in a slot amounts to, after its work rate and clothing (./exposure.ts).
+    Routine work in the area is the reference the bands are written for, so it never counts below the reading. */
+export const slotWbgt = (wbgt: number, here: Job[]): number => Math.max(wbgt, ...here.map((j) => equivalentLoad(wbgt, j).wbgt));
+
 /** Score from a WBGT and the work planned in an area. Shared by the shift grid and the 7-day outlook. */
 export function scoreFrom(area: HeatArea, wbgt: number, here: Job[] = []): Pick<Cell, 'parts' | 'score'> {
   const parts = {
-    heat: heatPart(wbgt),
+    heat: heatPart(slotWbgt(wbgt, here)),
     work: Math.round(Math.max(area.routine, ...here.map(jobExposure))),
     history: clamp(area.heatEvents * HISTORY_PER_EVENT),
   };
   return { parts, score: Math.round(parts.heat * WEIGHTS.heat + parts.work * WEIGHTS.work + parts.history * WEIGHTS.history) };
 }
 
-export function scoreCell(area: HeatArea, day: DayIndex, shift: Shift, live: LiveReadings): Cell {
-  const time = slotTime(day, shift);
-  const hours = slotHours(day, shift, time);
-  const peakHour = hours.reduce((m, h) => (forecastWbgt(h) > forecastWbgt(m) ? h : m), hours[0]);
-  const predicted = forecastWbgt(peakHour) + area.offset;
+export function scoreCell(area: HeatArea, day: DayIndex, shift: Shift, live: LiveReadings, site: SiteForecast): Cell {
+  const time = slotTime(day, shift, site.now);
+  const hours = slotHours(day, shift, time, site);
+  const exposure = exposureOf(area);
+  const peakHour = hottestHour(site, hours, exposure);
+  const predicted = forecastWbgt(site, peakHour, exposure) + area.offset;
   // During the current shift the sensor is the truth for now; the forecast still covers the hours left.
   const sensor = time === 'now' ? areaLive(area.zone, live) : undefined;
   const useSensor = sensor !== undefined && sensor >= predicted;
@@ -87,13 +107,13 @@ export function scoreCell(area: HeatArea, day: DayIndex, shift: Shift, live: Liv
 }
 
 /** Every area × shift for a day, one row per area. */
-export function scoreDay(day: DayIndex, live: LiveReadings): Cell[][] {
-  return areas.map((a) => SHIFTS.map((s) => scoreCell(a, day, s, live)));
+export function scoreDay(day: DayIndex, live: LiveReadings, site: SiteForecast): Cell[][] {
+  return areas.map((a) => SHIFTS.map((s) => scoreCell(a, day, s, live, site)));
 }
 
 /** All slots still ahead across the 48 h window, for finding a cooler time. */
-export function futureCells(area: HeatArea, live: LiveReadings): Cell[] {
-  return ([0, 1] as DayIndex[]).flatMap((d) => SHIFTS.map((s) => scoreCell(area, d, s, live))).filter((c) => c.time === 'next');
+export function futureCells(area: HeatArea, live: LiveReadings, site: SiteForecast): Cell[] {
+  return ([0, 1] as DayIndex[]).flatMap((d) => SHIFTS.map((s) => scoreCell(area, d, s, live, site))).filter((c) => c.time === 'next');
 }
 
 export const cellKey = (c: Pick<Cell, 'day' | 'shift'> & { area: { zone: string } }): string => `${c.day}|${c.area.zone}|${c.shift.id}`;

@@ -1,6 +1,6 @@
 'use client';
 
-import { ClipboardCheck, CloudSun, Map as MapIcon, MessageCircleQuestion, type LucideIcon } from 'lucide-react';
+import { BellRing, ClipboardCheck, CloudSun, FileText, Map as MapIcon, MessageCircleQuestion, type LucideIcon } from 'lucide-react';
 import { Card, cx } from '../../../ui';
 
 interface Shortcut { href: string; label: string; icon: LucideIcon; badge?: number }
@@ -12,6 +12,8 @@ export function Shortcuts({ pending }: { pending: number }) {
     { href: '#briefing', label: 'Briefing', icon: ClipboardCheck, badge: pending },
     { href: '#forecast', label: 'Forecast', icon: CloudSun },
     { href: '#ask', label: 'Ask Shade', icon: MessageCircleQuestion },
+    { href: '#alarms', label: 'Alarms', icon: BellRing },
+    { href: '/heat-report', label: 'Daily report', icon: FileText },
   ];
   return (
     <Card title="Go to" sub="Other sections on this page">

@@ -2,15 +2,16 @@
    as a one-line headline plus rows, so the page can lay them out instead of printing a paragraph. */
 import type { Tone } from '@/lib/data';
 import { adviseDay, ADVISE_FROM } from './advice';
-import { areas, DAYS, wbgtSensors } from './data';
+import { areas, DAY_NAMES, wbgtSensors } from './data';
 import { ACT_FROM, scoreDay, WEIGHTS, type LiveReadings } from './engine';
 import { refId } from './refs';
+import type { SiteForecast } from './site';
 import { fmtHour, fmtWbgt, forecastWbgt, peakHour, workRest } from './wbgt';
 
 export interface AnswerRow { label: string; sub?: string; value: string; tone?: Tone }
 export interface HeatAnswer { headline: string; rows: AnswerRow[]; source: string }
 /** One thing Shade knows how to answer. `keys` are the words that point a typed question at it. */
-export interface Intent { id: string; q: string; keys: string[]; answer: (live: LiveReadings, area?: string) => HeatAnswer }
+export interface Intent { id: string; q: string; keys: string[]; answer: (live: LiveReadings, site: SiteForecast, area?: string) => HeatAnswer }
 
 const TOMORROW = 1;
 const tone = (score: number): Tone => (score >= ACT_FROM ? 'act' : score >= ADVISE_FROM ? 'watch' : 'low');
@@ -18,8 +19,8 @@ const pct = (w: number): string => `${Math.round(w * 100)}%`;
 
 const jobsTomorrow: Intent = {
   id: 'jobs', q: 'Which jobs should move tomorrow?', keys: ['job', 'jobs', 'move', 'change', 'reschedule', 'briefing', 'permit', 'shift'],
-  answer: (live) => {
-    const advice = adviseDay(TOMORROW, live);
+  answer: (live, site) => {
+    const advice = adviseDay(TOMORROW, live, site);
     return {
       headline: advice.length ? `${advice.length} jobs need a change. Moving them takes each out of the peak.` : `None. Every job scores below ${ADVISE_FROM}.`,
       rows: advice.map((a) => ({
@@ -49,14 +50,14 @@ const safeNow: Intent = {
 
 const peak: Intent = {
   id: 'peak', q: 'When is the heat peak tomorrow?', keys: ['peak', 'hottest', 'when', 'forecast', 'tomorrow', 'hour', 'time'],
-  answer: (live) => {
-    const h = peakHour(TOMORROW);
-    const worst = scoreDay(TOMORROW, live)
+  answer: (live, site) => {
+    const h = peakHour(site, TOMORROW);
+    const worst = scoreDay(TOMORROW, live, site)
       .map((row) => row.reduce((m, c) => (c.score > m.score ? c : m)))
       .filter((c) => c.score >= ACT_FROM)
       .sort((a, b) => b.score - a.score);
     return {
-      headline: `${fmtHour(h)} ${DAYS[TOMORROW].label.toLowerCase()}, at ${fmtWbgt(forecastWbgt(h))} °C WBGT outdoors. These areas reach Act:`,
+      headline: `${fmtHour(h)} ${DAY_NAMES[TOMORROW].toLowerCase()}, at ${fmtWbgt(forecastWbgt(site, h))} °C WBGT outdoors. These areas reach Act:`,
       rows: worst.map((c) => ({ label: c.area.zone, sub: `Shift ${c.shift.id}`, value: String(c.score), tone: 'act' })),
       source: 'Forecast · heat-risk engine',
     };
@@ -65,8 +66,8 @@ const peak: Intent = {
 
 const why: Intent = {
   id: 'why', q: 'Why is Compressor at Act tomorrow?', keys: ['why', 'score', 'scored', 'reason', 'explain', 'act', 'risk', 'high'],
-  answer: (live, area) => {
-    const cells = scoreDay(TOMORROW, live).flat();
+  answer: (live, site, area) => {
+    const cells = scoreDay(TOMORROW, live, site).flat();
     const pick = area ? cells.filter((c) => c.area.zone === area) : cells;
     const c = pick.reduce((m, x) => (x.score > m.score ? x : m));
     return {

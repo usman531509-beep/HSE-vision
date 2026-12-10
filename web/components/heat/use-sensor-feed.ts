@@ -8,7 +8,7 @@ export type FeedStatus = 'connecting' | 'live' | 'lost';
 
 export interface SensorFeed {
   status: FeedStatus;
-  /** Demo-clock time of the latest reading. */
+  /** Site-clock time of the latest reading. */
   at: string;
   series: Record<string, number[]>;
   latest: LiveReadings;
