@@ -42,7 +42,22 @@ const SUN_DISC = 3.2;
 /** Radial falloff of the disc: white core, warm rim, soft edge. */
 const DISC_STOPS: [number, string][] = [[0, 'rgba(255,255,250,1)'], [0.22, 'rgba(255,250,232,1)'], [0.32, 'rgba(255,232,186,0.6)'], [1, 'rgba(255,214,150,0)']];
 
-export interface Sky { light: THREE.DirectionalLight; ready: Promise<void>; setHeat: (heat: number) => void; fit: (cameraDistance: number) => void; dispose: () => void }
+/** Scene bearing of the photo's sun; the day replay turns real compass bearings around it, so solar noon lands there. */
+const NOON_BEARING = Math.atan2(SUN_BEARING.x, SUN_BEARING.y);
+/** Light stays this high at least, so shadows never stretch past the yard at sunrise and sunset. */
+const MIN_LIGHT_ELEVATION = THREE.MathUtils.degToRad(6);
+/** Share of the day's light left at night, so the site stays readable in the replay. */
+const NIGHT_LIGHT = 0.18;
+
+export interface Sky {
+  light: THREE.DirectionalLight;
+  ready: Promise<void>;
+  setHeat: (heat: number) => void;
+  /** Real sun for the day replay: elevation and compass bearing (from north), radians. `null` puts the photo's sun back. */
+  setSun: (sun: { elevation: number; azimuth: number } | null) => void;
+  fit: (cameraDistance: number) => void;
+  dispose: () => void;
+}
 
 export function buildSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer, shadowSize: number): Sky {
   // Starts with an empty map; the card's loading cover stays up until the photo arrives.
@@ -93,15 +108,40 @@ export function buildSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer, shad
   disc.scale.setScalar(SUN_DISC);
   scene.add(disc);
 
+  // Heat sets how strong the light is; the replay's sun height scales it down towards dawn, dusk and night.
+  let heatIntensity: number = INTENSITY.mild;
+  let daylight = 1;
+  const applyIntensity = (): void => { light.intensity = heatIntensity * daylight; };
+
   return {
     light,
     ready,
     setHeat: (heat) => {
       const h = THREE.MathUtils.clamp(heat, 0, 1);
       light.color.set(NATURE.mildLight).lerp(new THREE.Color(NATURE.hotLight), h);
-      light.intensity = THREE.MathUtils.lerp(INTENSITY.mild, INTENSITY.hot, h);
+      heatIntensity = THREE.MathUtils.lerp(INTENSITY.mild, INTENSITY.hot, h);
+      applyIntensity();
       // A hotter day reads as a bigger sun.
       disc.scale.setScalar(SUN_DISC * (1 + h * 0.3));
+    },
+    setSun: (sun) => {
+      if (!sun) {
+        disc.position.copy(SUN_AT);
+        disc.visible = true;
+        light.position.copy(SUN_DIR).multiplyScalar(20);
+        daylight = 1;
+        applyIntensity();
+        return;
+      }
+      // Turn the compass so the real noon sun (due south, bearing π) sits where the photo has its sun.
+      const bearing = NOON_BEARING + (sun.azimuth - Math.PI);
+      const flat = (e: number): THREE.Vector3 => new THREE.Vector3(Math.sin(bearing) * Math.cos(e), Math.sin(e), Math.cos(bearing) * Math.cos(e));
+      const up = flat(sun.elevation);
+      disc.position.set(up.x * SUN_DISTANCE, DOME.height + up.y * SUN_DISTANCE, up.z * SUN_DISTANCE);
+      disc.visible = sun.elevation > 0;
+      light.position.copy(flat(Math.max(sun.elevation, MIN_LIGHT_ELEVATION))).multiplyScalar(20);
+      daylight = NIGHT_LIGHT + (1 - NIGHT_LIGHT) * THREE.MathUtils.clamp(Math.sin(sun.elevation) / Math.sin(LIGHT_ELEVATION), 0, 1);
+      applyIntensity();
     },
     fit: (cameraDistance) => {
       // Scaling the dome scales its floor height too, so lift it to keep the photo's ground at y 0.
