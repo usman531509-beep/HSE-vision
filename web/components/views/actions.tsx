@@ -23,10 +23,12 @@ export function ActionsView() {
   const { s, set } = useHse();
   const [real, setReal] = useState<FollowUpAction[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // Read with the actions, never while rendering: the page is prerendered, and "today" must be the visitor's.
+  const [today, setToday] = useState('');
 
   const load = useCallback(() => {
     setError(null);
-    actionsApi.list().then(setReal).catch((err: Error) => setError(`Actions from incidents not loaded: ${err.message}`));
+    actionsApi.list().then((list) => { setToday(dayFrom(new Date(), 0)); setReal(list); }).catch((err: Error) => setError(`Actions from incidents not loaded: ${err.message}`));
   }, []);
   useEffect(load, [load]);
 
@@ -40,7 +42,6 @@ export function ActionsView() {
     }
   };
 
-  const today = dayFrom(new Date(), 0);
   const cards: BoardCard[] = [
     ...real.map((a): BoardCard => ({
       key: `real-${a.id}`, no: actionNo(a.id), title: a.title,
