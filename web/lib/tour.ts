@@ -39,7 +39,7 @@ export const TOURS: Record<string, TourStep[]> = {
     { target: 'waste', title: 'Waste & energy', body: 'Spills, scrap and energy use for today, tracked alongside safety.' },
     { target: 'audit', title: 'Audit readiness', body: 'How much evidence each standard already has. Open Compliance for the gaps.' },
     { target: 'shell-ask', title: 'Ask the data', body: 'Ask a question in plain words, for example “Why did Press 3 stop?”. Answers come with their sources.' },
-    { target: 'shell-bell', title: 'Notifications', body: 'High-severity events that need you. The red dot means something is unread.' },
+    { target: 'shell-bell', title: 'Notifications', body: 'Camera alerts waiting for a decision, incidents not started yet and heat alarms nobody has acknowledged. The number shows how many; open it to go straight to each one.' },
     { target: 'shell-guide', title: 'Replay this guide', body: 'Open the guide again on any page to tour that page’s modules. For step-by-step help, open User guide in the sidebar.' },
   ],
   cameras: [

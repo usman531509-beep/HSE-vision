@@ -4,12 +4,15 @@
    database. Each links back to its evidence: the boxed key frame, the event clip and the event in Triage. */
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
+import type { FollowUpAction } from '@/lib/actions';
+import { actionsApi } from '@/lib/actions-api';
 import { cameraApi } from '@/lib/camera/api';
 import { INCIDENT_STATUS, INCIDENT_STATUSES, incidentNo } from '@/lib/camera/incidents';
 import { eventDef } from '@/lib/camera/labels';
 import { SEVERITY } from '@/lib/camera/triage';
 import type { Incident, IncidentStatus } from '@/lib/camera/types';
 import { PAGES } from '@/lib/pages';
+import { IncidentFollowUps } from './incident-follow-ups';
 import { Card, Chip, cx, Filters, Foot, KV, Kpis, link, meta, PageHead, Panel, row, rowBtn, rowMain, rowSide, segBtn, segWrap } from '../ui';
 
 const TRIAGE = PAGES.find((p) => p.id === 'triage')?.href ?? '/';
@@ -21,10 +24,12 @@ export function IncidentsView() {
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
   const [picked, setPicked] = useState<number | null>(null);
+  const [actions, setActions] = useState<FollowUpAction[]>([]);
 
   const load = useCallback(() => {
     setError(null);
     cameraApi.incidents().then(setItems).catch((err: Error) => setError(err.message));
+    actionsApi.list().then(setActions).catch((err: Error) => setError(`Follow-up actions not loaded: ${err.message}`));
   }, []);
   useEffect(load, [load]);
 
@@ -72,7 +77,10 @@ export function IncidentsView() {
                 </div>
               ) : <p className={meta}>No incidents with this status.</p>}
             </Card>
-            {selected ? <Detail key={selected.id} incident={selected} onStatus={(s) => setStatus(selected.id, s)} /> : null}
+            {selected ? <Detail
+              key={selected.id} incident={selected} onStatus={(s) => setStatus(selected.id, s)}
+              actions={actions.filter((a) => a.incidentId === selected.id)} onAdded={(a) => setActions((list) => [...list, a])}
+            /> : null}
           </div>
         ) : null}
         <Foot left="Incidents are kept in the camera database on this server." right="Undoing a decision removes its incident only while it is still open." />
@@ -81,7 +89,9 @@ export function IncidentsView() {
   );
 }
 
-function Detail({ incident: i, onStatus }: { incident: Incident; onStatus: (s: IncidentStatus) => void }) {
+function Detail({ incident: i, onStatus, actions, onAdded }: {
+  incident: Incident; onStatus: (s: IncidentStatus) => void; actions: FollowUpAction[]; onAdded: (a: FollowUpAction) => void;
+}) {
   const [frame, setFrame] = useState<'loading' | 'ready' | 'none'>('loading');
   return (
     <Card tour="detail" title={i.title} sub={`${incidentNo(i.id)} · ${i.cameraId}${i.area ? ` · ${i.area}` : ''}`} extra={<Chip tone={SEVERITY[i.severity].tone}>{SEVERITY[i.severity].label}</Chip>}>
@@ -111,6 +121,7 @@ function Detail({ incident: i, onStatus }: { incident: Incident; onStatus: (s: I
           ))}
         </div>
       </div>
+      <IncidentFollowUps incident={i} actions={actions} onAdded={onAdded} />
     </Card>
   );
 }

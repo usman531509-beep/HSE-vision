@@ -18,8 +18,9 @@ export interface HeatArea {
   offset: number;
   /** Exposure from routine work in the area, 0–100. */
   routine: number;
-  /** Heat-related incidents and near misses in the area last summer. */
-  heatEvents: number;
+  /** Heat-related incidents and near misses in the area last summer (sample figures): the baseline that this year's
+      real heat alarms are added to (./history.ts). */
+  lastSummer: number;
 }
 /** `clothing` is left out for ordinary work clothes. */
 export interface Job { ref: string; area: string; day: DayIndex; shift: ShiftId; start: string; workload: Workload; kind?: JobKind; clothing?: Clothing }
@@ -38,12 +39,12 @@ export const DAY_NAMES = ['Today', 'Tomorrow'] as const satisfies Record<DayInde
 export const BRIEFING_SENT = '06:30';
 
 export const areas: HeatArea[] = [
-  { zone: 'Line 2 · Molders', setting: 'Indoor', offset: 2.5, routine: 60, heatEvents: 4 },
-  { zone: 'Zone 4 · Packing', setting: 'Indoor', offset: 1.5, routine: 50, heatEvents: 3 },
-  { zone: 'Press 3', setting: 'Indoor', offset: 1.0, routine: 50, heatEvents: 1 },
-  { zone: 'Compressor', setting: 'Indoor', offset: 2.0, routine: 25, heatEvents: 2 },
-  { zone: 'Tank B', setting: 'Outdoor', offset: 0.5, routine: 20, heatEvents: 2 },
-  { zone: 'Dock 1', setting: 'Outdoor', offset: 0.5, routine: 50, heatEvents: 3 },
+  { zone: 'Line 2 · Molders', setting: 'Indoor', offset: 2.5, routine: 60, lastSummer: 4 },
+  { zone: 'Zone 4 · Packing', setting: 'Indoor', offset: 1.5, routine: 50, lastSummer: 3 },
+  { zone: 'Press 3', setting: 'Indoor', offset: 1.0, routine: 50, lastSummer: 1 },
+  { zone: 'Compressor', setting: 'Indoor', offset: 2.0, routine: 25, lastSummer: 2 },
+  { zone: 'Tank B', setting: 'Outdoor', offset: 0.5, routine: 20, lastSummer: 2 },
+  { zone: 'Dock 1', setting: 'Outdoor', offset: 0.5, routine: 50, lastSummer: 3 },
 ];
 
 /** Planned work, read from the permit schedule, actions and inspections. */

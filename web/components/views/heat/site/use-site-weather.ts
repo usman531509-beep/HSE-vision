@@ -6,6 +6,7 @@ import { weatherSeries, type WeatherSeries } from '@/lib/heat/outlook/series';
 import { siteForecast } from '@/lib/heat/site';
 import { useNow } from '../../../use-now';
 import { getJson } from '../api';
+import { useAlarmHistory } from '../use-alarm-history';
 import type { Site } from './context';
 
 export type LiveState = { state: 'loading' } | { state: 'ready'; series: WeatherSeries } | { state: 'error'; message: string };
@@ -50,20 +51,22 @@ export interface LiveSite {
   site: Site | null;
 }
 
-/** The live forecast read at the site's current time, re-read every CLOCK_MS so shifts roll over on their own. */
+/** The live forecast read at the site's current time, re-read every CLOCK_MS so shifts roll over on their own,
+    with the past year's heat alarms added for the history part of every score. */
 export function useLiveSite(): LiveSite {
   const { live, retry } = useSiteWeather();
+  const alarms = useAlarmHistory();
   const now = useNow(CLOCK_MS);
   const series = live.state === 'ready' ? live.series : null;
   const read = useMemo((): { site: Site } | { error: string } | null => {
     if (!series) return null;
     try {
-      return { site: { site: siteForecast(series, now), series } };
+      return { site: { site: { ...siteForecast(series, now), alarms }, series } };
     } catch (err) {
       console.error('Heat: live forecast does not cover today', err);
       return { error: 'The forecast is out of date. Fetch it again.' };
     }
-  }, [series, now]);
+  }, [series, now, alarms]);
 
   if (read && 'error' in read) return { live: { state: 'error', message: read.error }, retry, site: null };
   return { live, retry, site: read?.site ?? null };

@@ -4,6 +4,7 @@ import type { Tone } from '@/lib/data';
 import { adviseDay, ADVISE_FROM } from './advice';
 import { areas, DAY_NAMES, wbgtSensors } from './data';
 import { ACT_FROM, scoreDay, WEIGHTS, type LiveReadings } from './engine';
+import { historyNote } from './history';
 import { refId } from './refs';
 import type { SiteForecast } from './site';
 import { fmtHour, fmtWbgt, forecastWbgt, peakHour, workRest } from './wbgt';
@@ -75,7 +76,7 @@ const why: Intent = {
       rows: [
         { label: 'Heat', sub: pct(WEIGHTS.heat), value: `+${Math.round(c.parts.heat * WEIGHTS.heat)}`, tone: tone(c.parts.heat) },
         { label: 'Planned work', sub: pct(WEIGHTS.work), value: `+${Math.round(c.parts.work * WEIGHTS.work)}`, tone: tone(c.parts.work) },
-        { label: 'Past incidents', sub: `${c.area.heatEvents} last summer`, value: `+${Math.round(c.parts.history * WEIGHTS.history)}`, tone: tone(c.parts.history) },
+        { label: 'Past incidents', sub: historyNote(c.area.lastSummer, c.alarms), value: `+${Math.round(c.parts.history * WEIGHTS.history)}`, tone: tone(c.parts.history) },
       ],
       source: 'Heat-risk engine',
     };

@@ -1,6 +1,7 @@
 /* Heat alarms: when one opens, who is told, and how it climbs the escalation ladder until someone acknowledges it.
    Shared by the server (which runs the ladder) and the page (which shows it). */
 import { z } from 'zod';
+import { CHANNELS, MESSAGE_STATUSES, ROLES } from '../escalation';
 import { WORK_REST } from './wbgt';
 
 export const ALARMS_API = '/api/heat/alarms';
@@ -14,22 +15,21 @@ export const CLEAR_BELOW = ALARM_FROM - 0.5;
 const MIN = 60_000;
 /** Who hears about an unacknowledged alarm, and when. Level 0 goes out the moment it opens. */
 export const ESCALATION = [
-  { level: 0, afterMs: 0, role: 'Area supervisor' },
-  { level: 1, afterMs: 5 * MIN, role: 'Site HSE officer' },
-  { level: 2, afterMs: 15 * MIN, role: 'Plant manager' },
+  { level: 0, afterMs: 0, role: ROLES[0].role },
+  { level: 1, afterMs: 5 * MIN, role: ROLES[1].role },
+  { level: 2, afterMs: 15 * MIN, role: ROLES[2].role },
 ] as const;
 
 /** The highest level an alarm open for `openMs` should have reached. */
 export const dueLevel = (openMs: number): number => ESCALATION.filter((e) => openMs >= e.afterMs).at(-1)?.level ?? 0;
 
-export const CHANNELS = ['webhook', 'log'] as const;
-export type Channel = (typeof CHANNELS)[number];
+export { CHANNELS, type Channel } from '../escalation';
 
 export const notification = z.object({
   level: z.number(),
   role: z.string(),
   channel: z.enum(CHANNELS),
-  status: z.enum(['sent', 'failed', 'logged']),
+  status: z.enum(MESSAGE_STATUSES),
   sentAt: z.string(),
   error: z.string().optional(),
 });

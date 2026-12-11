@@ -2,6 +2,7 @@
 
 import { DAY_NAMES, SHIFTS } from '@/lib/heat/data';
 import { cellKey, WEIGHTS, type Cell } from '@/lib/heat/engine';
+import { historyNote } from '@/lib/heat/history';
 import { refId, refTitle } from '@/lib/heat/refs';
 import { fmtWbgt, workRest } from '@/lib/heat/wbgt';
 import { TINT } from '../../figures';
@@ -58,7 +59,7 @@ function Breakdown({ c }: { c: Cell }) {
       <div className="mt-1 border-t border-line pt-1">
         <Part label="Heat" value={c.parts.heat} weight={WEIGHTS.heat} note={`${WEIGHTS.heat * 100}%`} />
         <Part label="Planned work" value={c.parts.work} weight={WEIGHTS.work} note={`${WEIGHTS.work * 100}%`} />
-        <Part label="Past incidents" value={c.parts.history} weight={WEIGHTS.history} note={`${c.area.heatEvents} last summer`} />
+        <Part label="Past incidents" value={c.parts.history} weight={WEIGHTS.history} note={historyNote(c.area.lastSummer, c.alarms)} />
       </div>
       {c.jobs.map((j) => (
         <div key={j.ref} className="flex items-center gap-2 border-t border-line pt-2 text-[13px]">

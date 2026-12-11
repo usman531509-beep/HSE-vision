@@ -1,5 +1,6 @@
 /* HeatShield risk engine: one score per area per shift, from forecast WBGT (or the live sensor
-   reading during the current shift), the work planned there and the area's heat-incident history. */
+   reading during the current shift), the work planned there and the area's heat-incident history
+   (last summer plus the past year's real heat alarms, which arrive with the SiteForecast). Pure. */
 import { areas, jobs, SHIFT_HOURS, SHIFTS, wbgtSensors, type DayIndex, type HeatArea, type Job, type JobKind, type Shift, type Workload } from './data';
 import { equivalentLoad } from './exposure';
 import type { SiteForecast } from './site';
@@ -29,6 +30,8 @@ export interface Cell {
   parts: { heat: number; work: number; history: number };
   score: number;
   jobs: Job[];
+  /** Real heat alarms in the area over the past year; undefined until they have loaded. */
+  alarms?: number;
 }
 
 const clamp = (v: number): number => Math.min(100, Math.max(0, v));
@@ -80,12 +83,12 @@ export function heatPart(wbgt: number): number {
     Routine work in the area is the reference the bands are written for, so it never counts below the reading. */
 export const slotWbgt = (wbgt: number, here: Job[]): number => Math.max(wbgt, ...here.map((j) => equivalentLoad(wbgt, j).wbgt));
 
-/** Score from a WBGT and the work planned in an area. Shared by the shift grid and the 7-day outlook. */
-export function scoreFrom(area: HeatArea, wbgt: number, here: Job[] = []): Pick<Cell, 'parts' | 'score'> {
+/** Score from a WBGT, the work planned in an area and its real heat alarms this past year. Shared by the shift grid and the 7-day outlook. */
+export function scoreFrom(area: HeatArea, wbgt: number, here: Job[] = [], alarms = 0): Pick<Cell, 'parts' | 'score'> {
   const parts = {
     heat: heatPart(slotWbgt(wbgt, here)),
     work: Math.round(Math.max(area.routine, ...here.map(jobExposure))),
-    history: clamp(area.heatEvents * HISTORY_PER_EVENT),
+    history: clamp((area.lastSummer + alarms) * HISTORY_PER_EVENT),
   };
   return { parts, score: Math.round(parts.heat * WEIGHTS.heat + parts.work * WEIGHTS.work + parts.history * WEIGHTS.history) };
 }
@@ -102,8 +105,9 @@ export function scoreCell(area: HeatArea, day: DayIndex, shift: Shift, live: Liv
   const wbgt = useSensor ? sensor : predicted;
 
   const here = jobs.filter((j) => j.area === area.zone && j.day === day && j.shift === shift.id);
-  const { parts, score } = scoreFrom(area, wbgt, here);
-  return { area, day, shift, time, wbgt, peakHour, source: useSensor ? 'sensor' : 'forecast', parts, score, jobs: here };
+  const alarms = site.alarms ? (site.alarms[area.zone] ?? 0) : undefined;
+  const { parts, score } = scoreFrom(area, wbgt, here, alarms);
+  return { area, day, shift, time, wbgt, peakHour, source: useSensor ? 'sensor' : 'forecast', parts, score, jobs: here, alarms };
 }
 
 /** Every area × shift for a day, one row per area. */

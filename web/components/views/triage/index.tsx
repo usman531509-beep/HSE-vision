@@ -12,6 +12,7 @@ import { useCamera } from '../../camera/state';
 import { BigStat } from '../../figures';
 import { Chip, Filters, PageHead } from '../../ui';
 import { Select } from '../../select';
+import { AlertsChannelNote, useCameraAlerts } from './alerts';
 import { EventPanel } from './event-panel';
 import { QueueCard } from './queue';
 import { TrainingExportCard } from './training-export';
@@ -37,6 +38,7 @@ const ALL = '';
 export function TriageView() {
   const { events, videos, cameras } = useCamera();
   const now = useNow();
+  const alerts = useCameraAlerts();
   // Opened from an incident: show that event whatever its status.
   const linked = useSearchParams().get('event');
   const [status, setStatus] = useState<StatusFilter>(linked ? 'all' : 'open');
@@ -77,6 +79,7 @@ export function TriageView() {
           </div>
         }
       />
+      <div className="mb-3"><AlertsChannelNote list={alerts.list} failed={alerts.failed} /></div>
       <div className="mb-4 flex flex-wrap items-end gap-x-6 gap-y-3">
         <Filters label="Status" options={STATUS_FILTERS} value={status} onChange={setStatus} />
         <Filters label="Severity" options={[['any', 'Any severity'], ...SEVERITIES.map((s): [Severity, string] => [s, SEVERITY[s].label])]} value={severity} onChange={setSeverity} />
@@ -91,7 +94,7 @@ export function TriageView() {
       </div>
       <div className="grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] items-start gap-4 max-nav:grid-cols-1">
         <QueueCard queue={queue} selectedId={selected?.id ?? null} onPick={setPicked} now={now} videoOf={videoOf} contextOf={contextOf} />
-        {selected ? <EventPanel key={selected.id} event={selected} now={now} videoOf={videoOf} context={contextOf(selected)} /> : null}
+        {selected ? <EventPanel key={selected.id} event={selected} now={now} videoOf={videoOf} context={contextOf(selected)} messages={alerts.list?.messages[selected.id] ?? []} /> : null}
       </div>
       <div className="mt-4"><TrainingExportCard /></div>
     </>

@@ -156,7 +156,9 @@ export const findings: [string, string, string, Sev, string][] = [
 /* ---------- Follow-up actions ---------- */
 export const actionCols = ['Open', 'In progress', 'Awaiting check', 'Done'];
 export const actionNext = ['Start work', 'Mark as fixed', 'Confirm and close', ''];
-export const actionOwners = ['Everyone', 'Maintenance', 'Facilities', 'HSE officer', 'Floor team'];
+/** Teams a follow-up action can be given to; the owner filter adds 'Everyone'. */
+export const actionTeams = ['Maintenance', 'Facilities', 'HSE officer', 'Floor team'] as const;
+export const actionOwners: string[] = ['Everyone', ...actionTeams];
 export const actionOverdue: Record<string, boolean> = { '20 Nov': true, '22 Nov': true, '15 Nov': true };
 export const actions: Action[] = [
   ['CA-118', 'Retrain Press 3 operators on lockout', 'INC-0412', 'Shift supervisor', 'Today', 'High', 0],

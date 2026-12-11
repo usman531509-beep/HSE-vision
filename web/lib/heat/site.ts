@@ -3,6 +3,7 @@
    gateway and every card, so they can never disagree about the time or the weather. */
 import { fmtClock } from './dates';
 import { SITE_LOCATION } from './outlook/config';
+import type { AlarmHistory } from './history';
 import type { Conditions, WeatherSeries } from './outlook/series';
 import type { Exposure, HourlyWbgt } from './wbgt';
 import { currentWbgt, wbgtHours } from './weather-wbgt';
@@ -23,6 +24,9 @@ export interface SiteForecast {
   /** When the forecast was fetched, ISO time. */
   issued: string;
   place: string;
+  /** Real heat alarms per area over the past year, for the history part of each score. Added by the heat tab once
+      loaded from heat.db; missing until then, and then only last summer's baseline counts. */
+  alarms?: AlarmHistory;
 }
 
 const CLOCK_PARTS: Intl.DateTimeFormatOptions = {

@@ -47,6 +47,12 @@ CREATE TABLE IF NOT EXISTS incidents (
   area TEXT NOT NULL DEFAULT '', type TEXT NOT NULL, severity TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'open', occurred_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
   decision_undone_at TEXT
+);
+CREATE TABLE IF NOT EXISTS alert_messages (event_id TEXT NOT NULL, level INTEGER NOT NULL, role TEXT NOT NULL, channel TEXT NOT NULL, status TEXT NOT NULL, sent_at TEXT NOT NULL, error TEXT, UNIQUE (event_id, level));
+CREATE TABLE IF NOT EXISTS follow_up_actions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, incident_id INTEGER NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+  title TEXT NOT NULL, owner TEXT NOT NULL, due TEXT NOT NULL, stage INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );`;
 
 /* Storage modes:
