@@ -20,7 +20,14 @@ import { createView } from './view';
 export interface SceneArea { zone: string; score: number; tone: Tone; heat: number }
 export interface SceneSensor { id: string; area: string; value?: number; tone: Tone; heat: number }
 export interface SceneState { areas: SceneArea[]; sensors: SceneSensor[]; tick: string; forecast: string; forecastHeat: number; jobs: number; alarm: boolean }
-export interface HeatScene { update: (s: SceneState) => void; zoomIn: () => void; zoomOut: () => void; reset: () => void; dispose: () => void }
+/** One moment of the day replay: hourly area scores from the forecast and the real sun. */
+export interface ScenePlay { areas: (SceneArea & { alarm: boolean })[]; sun: { elevation: number; azimuth: number }; sunHeat: number }
+export interface HeatScene {
+  update: (s: SceneState) => void;
+  /** Show a replayed moment instead of the live state; `null` returns to live. */
+  play: (p: ScenePlay | null) => void;
+  zoomIn: () => void; zoomOut: () => void; reset: () => void; dispose: () => void;
+}
 /** `onProgress` reports each loading step as it lands (models, lighting, sky, yard), in whatever order they finish. */
 export interface SceneEvents { onReady: () => void; onWheelHint: () => void; onProgress?: (done: number, total: number) => void }
 // Kept here, not exported: flow.tsx loads this module lazily, so a value import would pull three.js into the page bundle.
@@ -38,6 +45,8 @@ const SENSOR_OFFSETS: [number, number][] = [[-0.6, 0.6], [1.4, 0.6], [1.2, 0.9]]
 /** Meters drawn 1.5x life size so they read at site scale. */
 const METER_SCALE = 1.5;
 const SPOT_RADIUS = { area: 2.3, sensor: 1.1 };
+/** An area over the alarm line in the replay throbs: heat swings by this share, this many times a second. */
+const ALARM_PULSE = { depth: 0.25, hz: 1.2 } as const;
 /** Performance budget: capped pixel ratio (raised when zoomed in, for crisp close-ups), 30 fps, one static shadow map. */
 const PERF = { maxDpr: 1.5, zoomDpr: 2, fps: 30, shadowMap: 1024 } as const;
 /** The forecast comes from the sun, so its trail starts at the sun disc. */
@@ -181,7 +190,10 @@ export function createHeatScene(host: HTMLElement, layout: SceneLayout, events: 
   }
 
   let last: SceneState | null = null;
+  let replay: { spots: HeatSpot[]; alarms: boolean[] } | null = null;
   function applyScores(s: SceneState): void {
+    // While the day replays, live readings still update the meters but not the scores on the floor.
+    if (replay) return;
     const spots: HeatSpot[] = [
       ...s.areas.map((a, i) => { const c = cellCentre(i); return { x: c.x, z: c.y, heat: a.heat, radius: SPOT_RADIUS.area }; }),
       ...s.sensors.map((sn, i) => ({ x: meters[i]?.top.x ?? 0, z: meters[i]?.top.z ?? 0, heat: sn.heat, radius: SPOT_RADIUS.sensor })),
@@ -190,11 +202,31 @@ export function createHeatScene(host: HTMLElement, layout: SceneLayout, events: 
     s.areas.forEach((a, i) => areaLabels[i]?.set(String(a.score), a.zone, a.tone));
   }
 
+  function play(p: ScenePlay | null): void {
+    if (!p) {
+      replay = null;
+      sky.setSun(null);
+      if (last) { sky.setHeat(last.forecastHeat); applyScores(last); }
+    } else {
+      replay = {
+        spots: p.areas.map((a, i) => { const c = cellCentre(i); return { x: c.x, z: c.y, heat: a.heat, radius: SPOT_RADIUS.area }; }),
+        alarms: p.areas.map((a) => a.alarm),
+      };
+      field.setSpots(replay.spots);
+      p.areas.forEach((a, i) => areaLabels[i]?.set(String(a.score), a.alarm ? `${a.zone} · alarm` : a.zone, a.tone));
+      sky.setSun(p.sun);
+      sky.setHeat(p.sunHeat);
+    }
+    // The sun moved, so the static shadow map is redrawn.
+    renderer.shadowMap.needsUpdate = true;
+    if (still) render();
+  }
+
   function update(s: SceneState): void {
     const fresh = last !== null && s.tick !== last.tick;
     s.sensors.forEach((sn, i) => meters[i]?.setTone(sn.tone));
     nodes.forecast.label.set('Forecast', s.forecast);
-    sky.setHeat(s.forecastHeat);
+    if (!replay) sky.setHeat(s.forecastHeat);
     for (const o of nodes.outputs) {
       if (o.key === 'briefing') o.label.set('Briefing', `${s.jobs} change${s.jobs === 1 ? '' : 's'}`);
       if (o.key === 'alarm') {
@@ -231,6 +263,10 @@ export function createHeatScene(host: HTMLElement, layout: SceneLayout, events: 
     view.tick(dt);
     engine.tick(dt);
     field.tick(t);
+    if (replay?.alarms.some(Boolean)) {
+      const pulse = 1 - ALARM_PULSE.depth * (0.5 + 0.5 * Math.sin(t * ALARM_PULSE.hz * 2 * Math.PI));
+      field.setSpots(replay.spots.map((sp, i) => (replay?.alarms[i] ? { ...sp, heat: sp.heat * pulse } : sp)));
+    }
     meters.forEach((m, i) => {
       const p = (t * 0.6 + i * 0.33) % 1;
       m.ring.scale.setScalar(0.25 + p * 0.9);
@@ -254,6 +290,7 @@ export function createHeatScene(host: HTMLElement, layout: SceneLayout, events: 
 
   return {
     update,
+    play,
     zoomIn: () => { view.zoomIn(); if (still) render(); },
     zoomOut: () => { view.zoomOut(); if (still) render(); },
     reset: () => { view.reset(); if (still) render(); },
