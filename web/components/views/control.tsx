@@ -2,8 +2,10 @@
 
 import Link from 'next/link';
 import { audit, decisions, events, kpi, trend, waste, zones, type Range } from '@/lib/data';
+import { hrefOf } from '@/lib/pages';
 import { BigStat, DotColumns } from '../figures';
 import { openActions, useHse } from '../state';
+import { NeedsAttention } from './attention';
 import {
   btn, Card, Cells, CheckRow, Chip, cx, Dot, eyebrow, Filters, Foot, Icon, Ico, KV, Kpis, Legend, link, list, lvl, lvlName,
   card, meta, Num, PageHead, Panel, row, rowBase, rowBtn, rowMain, rowSide, SEV, segBtn, segWrap, Sq, TEXT, tile, type IconName,
@@ -106,7 +108,7 @@ export function ControlView() {
                 <button key={id} type="button" className={segBtn} aria-pressed={s.range === id} onClick={() => set({ range: id })}>{label}</button>
               ))}
             </div>
-            <Link className={btn('dark')} href="/incidents" data-tour="report"><Icon name="alert" />Report incident</Link>
+            <Link className={btn('dark')} href={hrefOf('incidents')} data-tour="report"><Icon name="alert" />Report incident</Link>
           </>
         }
         aside={
@@ -118,6 +120,7 @@ export function ControlView() {
           </div>
         }
       />
+      <div className="mb-4"><NeedsAttention /></div>
       <ZoneStrip />
       <Panel>
 
@@ -220,7 +223,7 @@ export function ControlView() {
         </Card>
 
         <div className="grid grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] gap-4 max-nav:grid-cols-1">
-          <Card tour="actions" title="Follow-up actions" sub="Each has an owner and a due date." extra={<Link className={link} href="/actions">View all actions</Link>}>
+          <Card tour="actions" title="Follow-up actions" sub="Each has an owner and a due date." extra={<Link className={link} href={hrefOf('actions')}>View all actions</Link>}>
             <div className={list}>
               {acts.map((a) => (
                 <div key={a.id} className={row}>
@@ -246,7 +249,7 @@ export function ControlView() {
                 ))}
               </div>
             </Card>
-            <Card tour="audit" title="Audit readiness" extra={<Link className={link} href="/compliance">Compliance</Link>}>
+            <Card tour="audit" title="Audit readiness" extra={<Link className={link} href={hrefOf('compliance')}>Compliance</Link>}>
               {audit.map((a) => (
                 <div key={a[0]}>
                   <div className="flex justify-between gap-3 pb-2 text-[13px]"><b className="font-medium">{a[0]}</b><span className="text-muted">{a[1]}% on file</span></div>
@@ -258,7 +261,7 @@ export function ControlView() {
           </div>
         </div>
         <Foot
-          left="Sample data for the four-week pilot preview. The software suggests; a qualified person approves every safety and compliance decision."
+          left="Needs attention now is live from the cameras and heat sensors. The rest is sample data for the four-week pilot preview. The software suggests; a qualified person approves every safety and compliance decision."
           right="Records support ISO 45001 and ISO 14001 audits."
         />
       </Panel>

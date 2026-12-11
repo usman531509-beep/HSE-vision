@@ -7,6 +7,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { cameraApi } from '@/lib/camera/api';
 import type { Camera, LiveStatus } from '@/lib/camera/types';
+import { hourMinute } from '@/lib/time-ago';
 import { LIVE_STATE, useLiveStatus } from '../../camera/live-status';
 import { LiveSwitch } from '../../camera/live-switch';
 import { useCamera } from '../../camera/state';
@@ -110,7 +111,7 @@ function LiveTile({ camera, onOpen }: { camera: Camera; onOpen: (cameraId: strin
           // An MJPEG stream: next/image cannot show it, a plain img can.
           <img key={feedKey} src={cameraApi.liveFeedUrl(camera.id)} alt={`Live view from ${camera.name}, with a box around each person`} className="absolute inset-0 size-full object-contain" onError={() => setBroken(true)} />
         ) : status?.state === 'error' ? (
-          <NoPicture icon="camera" title="No picture right now" text={status.error} />
+          <NoPicture icon="camera" title={status.downSince ? `No picture since ${hourMinute(status.downSince)}` : 'No picture right now'} text={status.error} />
         ) : status?.state === 'off' ? (
           <NoPicture icon="pause" title="Not being watched yet" text="The analysis service is not running. Ask your administrator to start it; the camera is picked up by itself." />
         ) : (

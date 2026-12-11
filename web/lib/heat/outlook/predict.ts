@@ -3,6 +3,7 @@
 import { areas, type HeatArea } from '../data';
 import { dayLabel } from '../dates';
 import { exposureOf, scoreFrom } from '../engine';
+import type { AlarmHistory } from '../history';
 import { roundWbgt, WORK_REST, workRest, type WorkRest } from '../wbgt';
 import { wbgtHours } from '../weather-wbgt';
 import { CONFIDENT_DAYS } from './config';
@@ -37,7 +38,7 @@ export interface DayOutlook {
   hotTo?: number;
 }
 
-function predictDay(series: WeatherSeries, d: number): DayOutlook {
+function predictDay(series: WeatherSeries, d: number, alarms: AlarmHistory): DayOutlook {
   const day = wbgtHours(series, d * HOURS, HOURS);
   // Each area reads the WBGT it works in (shade indoors, sun outdoors) plus its own heat.
   const hourly = (area: HeatArea): number[] => day[exposureOf(area)].map((w) => w + area.offset);
@@ -45,7 +46,7 @@ function predictDay(series: WeatherSeries, d: number): DayOutlook {
     .map((area): AreaOutlook => {
       const wbgt = roundWbgt(Math.max(...hourly(area)));
       // Jobs are only planned two days out, so the score uses each area's routine work.
-      return { area, wbgt, band: workRest(wbgt), score: scoreFrom(area, wbgt).score };
+      return { area, wbgt, band: workRest(wbgt), score: scoreFrom(area, wbgt, [], alarms[area.zone]).score };
     })
     .sort((a, b) => b.score - a.score);
   const hottest = ranked.reduce((m, a) => (a.wbgt > m.wbgt ? a : m));
@@ -68,8 +69,9 @@ function predictDay(series: WeatherSeries, d: number): DayOutlook {
   };
 }
 
-export function predictWeek(series: WeatherSeries): DayOutlook[] {
-  return Array.from({ length: Math.floor(series.temp.length / HOURS) }, (_, d) => predictDay(series, d));
+/** `alarms` are the past year's heat alarms per area (SiteForecast.alarms), so the outlook scores match the shift grid. */
+export function predictWeek(series: WeatherSeries, alarms: AlarmHistory = {}): DayOutlook[] {
+  return Array.from({ length: Math.floor(series.temp.length / HOURS) }, (_, d) => predictDay(series, d, alarms));
 }
 
 export interface WeekSummary { hottest: DayOutlook; controlDays: number; stopHours: number; topScore: number }

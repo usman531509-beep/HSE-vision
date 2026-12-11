@@ -96,12 +96,13 @@ export const eyebrow = 'text-[12.5px] font-medium text-muted';
 export function PageHead({ title, desc, tools, aside }: { title: string; desc: string; tools?: ReactNode; aside?: ReactNode }) {
   return (
     <header data-tour="head" className="mt-4 mb-6 flex flex-wrap items-end justify-between gap-x-8 gap-y-5 nav:mt-5">
-      <div className="flex flex-col gap-5">
+      {/* min-w-0 lets a long row of tools scroll inside the header instead of pushing past the page edge. */}
+      <div className="flex min-w-0 max-w-full flex-col gap-5">
         <div>
           <h1 className="text-[34px] leading-[1.1] font-normal tracking-[-0.03em] max-compact:text-[28px]">{title}</h1>
           <p className="mt-2 max-w-[620px] text-sm text-muted">{desc}</p>
         </div>
-        {tools ? <div className="flex flex-wrap items-center gap-2">{tools}</div> : null}
+        {tools ? <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{tools}</div> : null}
       </div>
       {aside ? <div className="nav:pt-16">{aside}</div> : null}
     </header>

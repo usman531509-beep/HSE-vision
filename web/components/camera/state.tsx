@@ -6,7 +6,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { cameraApi, type CameraData } from '@/lib/camera/api';
 import { PREVIEW_MESSAGE, uploadProblem } from '@/lib/camera/constants';
-import { modeOf } from '@/lib/camera/rule-modes';
+import { withDecision } from '@/lib/camera/decided';
 import { sightingsOf } from '@/lib/camera/rules';
 import type { Camera, CameraEvent, EventType, GearSighting, Point, ReviewRecord, RuleMode, Video, ZoneKind } from '@/lib/camera/types';
 import { LoadPanel, Notice, PreviewBanner } from './status-panel';
@@ -99,15 +99,7 @@ export function CameraProvider({ children }: { children: ReactNode }) {
   const sightings = useMemo<GearSighting[]>(() => (data?.videos ?? []).flatMap(sightingsOf), [data?.videos]);
 
   const events = useMemo<CameraEvent[]>(
-    () => (data?.events ?? []).map((e): CameraEvent => {
-      const r = data?.reviews[e.id];
-      // Shadow mode follows the rule that raised the event, so a reclassification does not change it.
-      const shadow = modeOf(data?.modes ?? {}, e.type) === 'shadow';
-      // A reclassified event shows as its new type everywhere; the detected type stays for the record.
-      return r?.reclass && r.reclass !== e.type
-        ? { ...e, ...r, type: r.reclass, detectedType: e.type, shadow }
-        : { ...e, review: r?.review ?? 'needs_review', reason: r?.reason, mergedInto: r?.mergedInto, decidedAt: r?.decidedAt, shadow };
-    }),
+    () => (data?.events ?? []).map((e) => withDecision(e, data?.reviews[e.id], data?.modes ?? {})),
     [data?.events, data?.reviews, data?.modes],
   );
 

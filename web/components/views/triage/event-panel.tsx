@@ -6,8 +6,10 @@ import { EVENT_MERGE_WINDOW_S } from '@/lib/camera/constants';
 import { eventDef, ruleOf } from '@/lib/camera/labels';
 import { RULE_MODE } from '@/lib/camera/rule-modes';
 import { dueAt, isOpen, PRIORITY_HISTORY_DAYS, priority, priorityFactors, raisedAt, SEVERITY, severityOf, SITE_RISK, timeLeft, type PriorityContext } from '@/lib/camera/triage';
+import type { AlertMessage } from '@/lib/camera/alerts';
 import type { CameraEvent, Video } from '@/lib/camera/types';
 import { useCamera } from '../../camera/state';
+import { AlertLine } from './alerts';
 import { Card, Chip, cx, KV, meta } from '../../ui';
 import { EventEvidence } from '@/components/camera/event-evidence';
 import { EventNote } from '@/components/camera/event-note';
@@ -18,8 +20,8 @@ import { ShadowChip } from '@/components/camera/shadow-chip';
 const HISTORY_DAYS = 7;
 const clock = (ms: number) => new Date(ms).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
-export function EventPanel({ event, now, videoOf, context }: {
-  event: CameraEvent; now: number; videoOf: (id: string) => Video | undefined; context: PriorityContext;
+export function EventPanel({ event, now, videoOf, context, messages }: {
+  event: CameraEvent; now: number; videoOf: (id: string) => Video | undefined; context: PriorityContext; messages: AlertMessage[];
 }) {
   const { cameras, zones, events } = useCamera();
   const video = videoOf(event.videoId);
@@ -41,6 +43,7 @@ export function EventPanel({ event, now, videoOf, context }: {
         <div>
           <KV k="Happened" v={clock(at)} />
           <KV k="Respond by" v={event.shadow ? 'No timer: this rule runs in shadow mode' : isOpen(event) ? <span className={cx(timer.late && 'text-act-ink')}>{clock(due)} · {timer.text}</span> : `${clock(due)} · decided`} />
+          <AlertLine event={event} video={video} now={now} messages={messages} />
           <KV k="Rule" v={ruleOf(event, zones)} />
           {event.detectedType ? <KV k="Detected as" v={eventDef(event.detectedType).label} /> : null}
           <KV k="Confidence" v={event.confidence.toFixed(2)} />

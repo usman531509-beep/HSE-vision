@@ -64,6 +64,14 @@
     }
   }
 
+  /* The bell swinging when an alarm rings. */
+  --animate-ring: ring 800ms ease-in-out;
+  @keyframes ring {
+    0%, 100% { transform: rotate(0); }
+    15%, 45%, 75% { transform: rotate(14deg); }
+    30%, 60%, 90% { transform: rotate(-14deg); }
+  }
+
   /* A word appearing where Shade's flying pixels land: a soft edge wipes it in left to right, behind the dots.
      Delay and duration are set inline from the flight timing (agent/converge.ts). */
   --animate-land: land 300ms linear both;

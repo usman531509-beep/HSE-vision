@@ -13,6 +13,8 @@ interface JobStatus {
   state: 'queued' | 'running' | 'done' | 'failed';
   /** Pipeline steps finished (0–4). */
   step: number;
+  /** How far into the step it is on, 0–100. */
+  percent?: number;
   error?: string;
   /** Packs' result fields (packResults) come beside these. */
   result?: { duration_s: number; fps: number; tracks: Tracks; objects?: ObjectTracks; gear: GearCheck } & Record<string, unknown>;
@@ -59,7 +61,10 @@ export async function syncAnalysis(videoId: string): Promise<Video | undefined> 
   }
 
   if (job.state === 'failed') return updateVideo(videoId, { status: 'failed', error: job.error ?? 'Analysis failed.' });
-  if (job.state !== 'done' || !job.result) return updateVideo(videoId, { status: 'processing', progress: Math.min(job.step, SERVICE_STEPS) });
+  if (job.state !== 'done' || !job.result) {
+    const busy = updateVideo(videoId, { status: 'processing', progress: Math.min(job.step, SERVICE_STEPS) });
+    return busy && { ...busy, stepPercent: job.percent };
+  }
   const done = updateVideo(videoId, {
     status: 'completed',
     progress: SERVICE_STEPS,

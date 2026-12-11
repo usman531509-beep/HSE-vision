@@ -97,8 +97,11 @@ function Body({ video, total, shown, eventId, onPick }: { video: Video | null; t
 
 function Detail({ event, video }: { event: CameraEvent; video: Video }) {
   const { zones } = useCamera();
+  // Side by side only when the panel itself has room: it sits in a narrow column beside the player on most
+  // screens, where the window is wide but the details would be squeezed to one word a line.
   return (
-    <div className="mb-2 grid grid-cols-[minmax(0,260px)_minmax(0,1fr)] gap-4 rounded-md bg-sunk px-3 pt-3 pb-3.5 max-compact:grid-cols-1">
+    <div className="@container mb-2 rounded-md bg-sunk px-3 pt-3 pb-3.5">
+    <div className="grid gap-4 @[600px]:grid-cols-[minmax(0,260px)_minmax(0,1fr)]">
       <EventEvidence key={event.id} event={event} video={video} />
       <div>
         <KV k="Evidence frame" v={`#${event.frame} · ${fmtTime(event.t)}`} />
@@ -112,6 +115,7 @@ function Detail({ event, video }: { event: CameraEvent; video: Video }) {
         </p>
         <div className="mt-3"><ReviewActions event={event} /></div>
       </div>
+    </div>
     </div>
   );
 }

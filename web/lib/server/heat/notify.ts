@@ -1,32 +1,12 @@
-/* Sends an alarm message out. With HEAT_ALERT_WEBHOOK set it POSTs JSON there (a Slack or Teams incoming webhook,
-   or an SMS/WhatsApp gateway that accepts one); without it the message is only logged, and the page says so. */
-import type { Channel } from '../../heat/alarms';
+/* Heat alarm messages go through the shared sender (../notify.ts). HEAT_ALERT_WEBHOOK comes first, so a site can
+   send heat alarms to a different chat from camera alerts; otherwise the common ALERT_WEBHOOK is used. */
+import type { Channel } from '../../escalation';
+import { channelOf, sendTo, webhookFrom, type Outcome } from '../notify';
 
-const TIMEOUT_MS = 5000;
+export type { Outcome };
 
-export const alertChannel = (): Channel => (process.env.HEAT_ALERT_WEBHOOK ? 'webhook' : 'log');
+const heatWebhook = () => webhookFrom('HEAT_ALERT_WEBHOOK', 'ALERT_WEBHOOK');
 
-export interface Outcome { channel: Channel; status: 'sent' | 'failed' | 'logged'; error?: string }
+export const alertChannel = (): Channel => channelOf(heatWebhook());
 
-export async function send(text: string, detail: Record<string, unknown>): Promise<Outcome> {
-  const url = process.env.HEAT_ALERT_WEBHOOK;
-  if (!url) {
-    console.info(`[heat alarm] ${text}`);
-    return { channel: 'log', status: 'logged' };
-  }
-  try {
-    // "text" is the field Slack and Teams incoming webhooks read; the rest is for gateways that want structure.
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, ...detail }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    if (!res.ok) throw new Error(`webhook answered ${res.status}`);
-    return { channel: 'webhook', status: 'sent' };
-  } catch (err) {
-    const error = err instanceof Error ? err.message : String(err);
-    console.error('[heat alarm] webhook failed:', error);
-    return { channel: 'webhook', status: 'failed', error };
-  }
-}
+export const send = (text: string, detail: Record<string, unknown>): Promise<Outcome> => sendTo(heatWebhook(), 'heat alarm', text, detail);

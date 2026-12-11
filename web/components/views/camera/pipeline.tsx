@@ -47,6 +47,9 @@ export function PipelineCard() {
   const zoneCount = zones.filter((z) => z.cameraId === camera.id).length;
   const states = stepStates(video, pending);
   const details = stepDetails(video, camera.requiredGear.length, zoneCount, vEvents, pending);
+  // The step being worked on says how far it has got, so a long one does not look stuck.
+  const now = states.indexOf('now');
+  if (video?.stepPercent !== undefined && now >= 0) details[now] = `${Math.floor(video.stepPercent)}% done`;
   const status = video ? PROCESSING[video.status] : null;
 
   // Open while a video is being checked or failed, when the steps are news; folded once it is done.

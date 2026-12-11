@@ -1,9 +1,10 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import { liveOnly } from '@/lib/camera/rule-modes';
 import { useCamera } from '../../camera/state';
 import { BigStat } from '../../figures';
-import { Chip, Foot, PageHead, Panel, segBtn, segWrap } from '../../ui';
+import { Chip, cx, Foot, PageHead, Panel, segBtn, segWrap } from '../../ui';
 import { ByCameraCard, ReviewCard } from './analytics';
 import { EventsCard } from './events';
 import { PipelineCard } from './pipeline';
@@ -14,11 +15,20 @@ const twoCols = 'grid grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] gap-4 max-nav:g
 /** The camera picker, shown in the page header. */
 export function CameraHeaderTools() {
   const { cameras, camId, selectCamera } = useCamera();
+  const row = useRef<HTMLDivElement>(null);
+  // The row scrolls sideways when there are many cameras: keep the chosen one in sight (it may be opened from another page).
+  useEffect(() => {
+    const on = row.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    const box = row.current;
+    if (!box || !on) return;
+    const offset = on.getBoundingClientRect().left - box.getBoundingClientRect().left;
+    box.scrollTo({ left: box.scrollLeft + offset - (box.clientWidth - on.clientWidth) / 2, behavior: 'smooth' });
+  }, [camId]);
   return (
-    <div className={segWrap} role="group" aria-label="Camera" data-tour="cam-pick">
+    <div ref={row} className={cx(segWrap, 'max-w-full overflow-x-auto')} role="group" aria-label="Camera" data-tour="cam-pick">
       {cameras.map((c) => (
-        <button key={c.id} type="button" className={segBtn} aria-pressed={c.id === camId} title={c.id} onClick={() => selectCamera(c.id)}>
-          {c.name}
+        <button key={c.id} type="button" className={segBtn} aria-pressed={c.id === camId} onClick={() => selectCamera(c.id)}>
+          <span className="mr-1.5 opacity-60">{c.id}</span>{c.name}
         </button>
       ))}
     </div>

@@ -3,11 +3,15 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { site } from '@/lib/data';
 import type { Tone } from '@/lib/data';
-import { PAGES, pageForPath } from '@/lib/pages';
-import { useHse } from './state';
+import type { NavCount } from '@/lib/notifications';
+import { PAGES, pageForPath, SAMPLE_COUNTS } from '@/lib/pages';
+import { AlarmProvider } from './alarms';
+import { Bell } from './bell';
+import { useNotifications, type NotificationsState } from './notifications';
+import { openActions, useHse } from './state';
 import { Logo, LogoMark } from './logo';
 import { Tour, useAutoTour } from './tour';
 import { cx, Icon } from './ui';
@@ -22,6 +26,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const startTour = useCallback(() => { set({ menuOpen: false }); setTouring(true); }, [set]);
   const stopTour = useCallback(() => setTouring(false), []);
   useAutoTour(page.id, startTour);
+  const notifications = useNotifications();
+  const counts = useNavCounts(notifications, s.stage);
 
   // Links such as /permits?tour=1 (from the user guide) open the page's tour.
   useEffect(() => {
@@ -58,9 +64,11 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
   }, [s.navCollapsed, set]);
 
+  // Alarms ringing show in the tab title too, so a background tab still says something needs someone.
+  const ringingCount = notifications.summary?.ringing.length ?? 0;
   useEffect(() => {
-    document.title = 'Visual HSE · ' + page.title;
-  }, [page.title]);
+    document.title = (ringingCount ? `(${ringingCount}) ` : '') + 'Visual HSE · ' + page.title;
+  }, [page.title, ringingCount]);
 
   // Close the mobile drawer on navigation and on Escape.
   useEffect(() => {
@@ -75,6 +83,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [s.menuOpen, set]);
 
   return (
+    <AlarmProvider ringing={notifications.summary?.ringing}>
     <div className="flex min-h-screen gap-(--gutter) px-(--gutter) max-compact:block">
       {/* Pinned to the left edge: the sidebar sits one small gutter from the window, with no centring gap before it. */}
       {s.menuOpen ? (
@@ -85,18 +94,35 @@ export function AppShell({ children }: { children: ReactNode }) {
           onClick={() => set({ menuOpen: false })}
         />
       ) : null}
-      <Sidebar current={page.nav} open={s.menuOpen} collapsed={s.navCollapsed} onToggle={toggleNav} />
-      <Rail current={page.nav} onMenu={() => set({ menuOpen: true })} />
+      <Sidebar current={page.nav} counts={counts} open={s.menuOpen} collapsed={s.navCollapsed} onToggle={toggleNav} />
+      <Rail current={page.nav} counts={counts} onMenu={() => set({ menuOpen: true })} />
       <div className="relative min-w-0 flex-1 pb-(--gutter)">
-        <TopBar onMenu={() => set({ menuOpen: true })} onGuide={startTour} />
+        <TopBar notifications={notifications} onMenu={() => set({ menuOpen: true })} onGuide={startTour} />
         <main>{children}</main>
         <Tour key={page.id} page={page.id} open={touring} onClose={stopTour} />
       </div>
     </div>
+    </AlarmProvider>
   );
 }
 
 const NAV_KEY = 'vhse-nav-collapsed';
+
+type NavCounts = Partial<Record<string, NavCount>>;
+
+/** Every sidebar count, keyed by page id: live ones from the notification summary, follow-up actions from the board
+    (which can move them on), the other sample pages from their own figures. A count of 0 is left out. */
+function useNavCounts({ summary }: NotificationsState, stage: Record<string, number>): NavCounts {
+  return useMemo(() => {
+    const actions = openActions(stage).filter((a) => a.stage < 3);
+    const all: NavCounts = {
+      ...SAMPLE_COUNTS,
+      actions: [actions.length + (summary?.actions ?? 0), actions.some((a) => a.late) ? 'act' : 'watch'],
+      ...summary?.counts,
+    };
+    return Object.fromEntries(Object.entries(all).filter(([, c]) => c && c[0] > 0));
+  }, [summary, stage]);
+}
 const roundBtn = 'relative grid size-11 flex-none place-items-center rounded-[8px] bg-paper text-ink shadow-[0_1px_2px_rgb(0_0_0/0.05)] ring-1 ring-line hover:bg-paper';
 
 function Brand({ compact }: { compact?: boolean }) {
@@ -107,7 +133,7 @@ function Brand({ compact }: { compact?: boolean }) {
   );
 }
 
-function Sidebar({ current, open, collapsed, onToggle }: { current: string; open: boolean; collapsed: boolean; onToggle: () => void }) {
+function Sidebar({ current, counts, open, collapsed, onToggle }: { current: string; counts: NavCounts; open: boolean; collapsed: boolean; onToggle: () => void }) {
   // Collapsing only applies on desktop; the phone drawer always shows labels. `rail` hides a label on desktop only.
   const rail = collapsed ? 'nav:sr-only' : '';
   const Toggle = collapsed ? PanelLeftOpen : PanelLeftClose;
@@ -143,12 +169,13 @@ function Sidebar({ current, open, collapsed, onToggle }: { current: string; open
         <ul className="flex flex-col gap-0.5">
           {PAGES.map((p) => {
             const here = current === p.id;
+            const count = counts[p.id];
             return (
               <li key={p.id}>
                 <Link
                   href={p.href}
                   aria-current={here ? 'page' : undefined}
-                  title={collapsed ? (p.count ? `${p.nav} · ${p.count[0]} open` : p.nav) : undefined}
+                  title={collapsed ? (count ? `${p.nav} · ${count[0]} open` : p.nav) : undefined}
                   className={cx(
                     'group relative flex h-10 items-center gap-3 rounded-[8px] pr-2 pl-4 text-[13.5px] text-ink-2 hover:bg-sunk aria-[current=page]:bg-ink aria-[current=page]:text-paper',
                     collapsed && 'nav:justify-center nav:px-0',
@@ -157,19 +184,19 @@ function Sidebar({ current, open, collapsed, onToggle }: { current: string; open
                   <span className="relative flex-none">
                     <p.icon aria-hidden="true" strokeWidth={1.75} className="size-[18px] text-muted group-hover:text-ink group-aria-[current=page]:text-lime" />
                     {/* On the rail a count becomes a dot on the icon's corner; the number is in the tooltip. */}
-                    {collapsed && p.count ? <CountDot tone={p.count[1]} className="-top-1 -right-1 hidden nav:block" /> : null}
+                    {collapsed && count ? <CountDot tone={count[1]} className="-top-1 -right-1 hidden nav:block" /> : null}
                   </span>
                   <span className={cx('min-w-0 flex-1 truncate', rail)}>{p.nav}</span>
-                  {p.count ? (
+                  {count ? (
                     <span
                       className={cx(
                         'grid h-5 min-w-5 place-items-center rounded-[5px] px-1.5 text-[10.5px] font-semibold tabular-nums',
-                        p.count[1] === 'act' ? 'bg-act text-paper' : 'bg-lime text-lime-ink',
+                        count[1] === 'act' ? 'bg-act text-paper' : 'bg-lime text-lime-ink',
                         collapsed && 'nav:hidden',
                       )}
-                      aria-label={`${p.count[0]} open`}
+                      aria-label={`${count[0]} open`}
                     >
-                      {p.count[0]}
+                      {count[0]}
                     </span>
                   ) : null}
                 </Link>
@@ -202,7 +229,7 @@ function Sidebar({ current, open, collapsed, onToggle }: { current: string; open
  * Icon rail for mid widths (720–1100px, e.g. a split screen): the full sidebar is a drawer there,
  * so the rail keeps every screen one click away. The menu button opens the full drawer.
  */
-function Rail({ current, onMenu }: { current: string; onMenu: () => void }) {
+function Rail({ current, counts, onMenu }: { current: string; counts: NavCounts; onMenu: () => void }) {
   return (
     <aside className="sticky top-(--gutter) z-20 my-(--gutter) hidden h-[calc(100vh-2*var(--gutter))] w-[64px] flex-none flex-col items-center gap-2 self-start rounded-lg bg-paper py-3 shadow-[0_1px_2px_rgb(0_0_0/0.05)] ring-1 ring-line compact:max-nav:flex">
       <Link href="/" aria-label="Visual HSE home" className="grid size-11 place-items-center rounded-[8px]">
@@ -217,18 +244,20 @@ function Rail({ current, onMenu }: { current: string; onMenu: () => void }) {
         <ul className="flex flex-col gap-0.5">
           {PAGES.map((p) => {
             const here = current === p.id;
+            const count = counts[p.id];
+            const name = count ? `${p.nav}, ${count[0]} open` : p.nav;
             return (
               <li key={p.id}>
                 <Link
                   href={p.href}
                   aria-current={here ? 'page' : undefined}
-                  aria-label={p.nav}
-                  title={p.nav}
+                  aria-label={name}
+                  title={name}
                   className="group relative grid size-11 place-items-center rounded-[8px] text-ink-2 hover:bg-sunk aria-[current=page]:bg-ink"
                 >
                   <p.icon aria-hidden="true" strokeWidth={1.75} className="size-[18px] text-muted group-hover:text-ink group-aria-[current=page]:text-lime" />
-                  {p.count ? (
-                    <CountDot tone={p.count[1]} className="top-1.5 right-1.5" />
+                  {count ? (
+                    <CountDot tone={count[1]} className="top-1.5 right-1.5" />
                   ) : null}
                 </Link>
               </li>
@@ -257,7 +286,7 @@ function CloseBtn() {
   );
 }
 
-function TopBar({ onMenu, onGuide }: { onMenu: () => void; onGuide: () => void }) {
+function TopBar({ notifications, onMenu, onGuide }: { notifications: NotificationsState; onMenu: () => void; onGuide: () => void }) {
   return (
     <header className="relative z-20 flex items-center justify-between gap-3 pt-3 pb-3 nav:absolute nav:top-0 nav:right-0 nav:pb-0">
       <div className="flex items-center gap-2 compact:hidden">
@@ -270,10 +299,7 @@ function TopBar({ onMenu, onGuide }: { onMenu: () => void; onGuide: () => void }
           <Icon name="help" />Guide
         </button>
         <AskData />
-        <button type="button" className={roundBtn} aria-label="Notifications, 3 high-severity events" data-tour="shell-bell">
-          <Icon name="bell" />
-          <span className="absolute top-2.5 right-3 size-2 rounded-[2px] bg-act ring-2 ring-paper" />
-        </button>
+        <Bell state={notifications} className={roundBtn} />
         <span className="grid size-11 place-items-center rounded-[8px] bg-ink text-[13px] font-semibold text-lime compact:hidden" role="img" aria-label={`Signed in as ${site.user}`}>
           {site.initials}
         </span>

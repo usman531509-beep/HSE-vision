@@ -29,8 +29,8 @@ function Summary({ days }: { days: DayOutlook[] }) {
 
 /** 7-day heat outlook: each day's predicted peak and risk per area, from the site's live weather forecast. */
 export function HeatOutlook() {
-  const { series } = useSite();
-  const days = useMemo(() => predictWeek(series), [series]);
+  const { series, site } = useSite();
+  const days = useMemo(() => predictWeek(series, site.alarms), [series, site.alarms]);
   // Until a day is picked, the hottest one is shown.
   const [picked, setPicked] = useState<number | null>(null);
   const selected = picked ?? summarise(days).hottest.index;
