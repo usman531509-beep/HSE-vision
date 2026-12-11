@@ -1,26 +1,48 @@
 'use client';
 
-/* The triage queue (FR-D1): one row per event with its response timer, severity, use case, camera and priority. */
+/* The triage queue (FR-D1): one row per event with its response timer, severity, use case, camera and priority.
+   It scrolls inside its card, and draws rows a page at a time as the end comes into view: a busy site can have
+   thousands of events, and the most urgent are at the top. */
+import { useEffect, useRef, useState } from 'react';
 import { eventDef, REVIEW } from '@/lib/camera/labels';
 import { dueAt, isOpen, needsResponse, priority, SEVERITY, severityOf, timeLeft, type PriorityContext } from '@/lib/camera/triage';
 import type { CameraEvent, Video } from '@/lib/camera/types';
 import { useCamera } from '../../camera/state';
-import { Card, Chip, cx, meta, rowBase, rowBtn } from '../../ui';
+import { btn, Card, Chip, cx, meta, rowBase, rowBtn } from '../../ui';
 import { ShadowChip } from '@/components/camera/shadow-chip';
 
-const shown = 100;   // the queue is sorted by urgency, so the first hundred are the ones that matter
+const PAGE = 30;
 
-export function QueueCard({ queue, selectedId, onPick, now, videoOf, contextOf }: {
+export function QueueCard({ queue, selectedId, onPick, now, videoOf, contextOf, className }: {
   queue: CameraEvent[]; selectedId: string | null; onPick: (id: string) => void; now: number; videoOf: (id: string) => Video | undefined;
-  contextOf: (e: CameraEvent) => PriorityContext;
+  contextOf: (e: CameraEvent) => PriorityContext; className?: string;
 }) {
   const { cameras } = useCamera();
+  // Enough pages to include the event opened from a link. The page resets it by remounting when the filters change.
+  const [count, setCount] = useState(() => Math.max(PAGE, Math.ceil((queue.findIndex((e) => e.id === selectedId) + 1) / PAGE) * PAGE));
+  const list = useRef<HTMLUListElement>(null);
+  const more = useRef<HTMLButtonElement>(null);
+  const shown = queue.slice(0, count);
+  const rest = queue.length - shown.length;
+  const hasMore = rest > 0;
+
+  useEffect(() => {
+    const end = more.current;
+    if (!end) return;
+    const seen = new IntersectionObserver((entries) => {
+      if (entries.some((x) => x.isIntersecting)) setCount((n) => n + PAGE);
+    }, { root: list.current, rootMargin: '200px' });
+    seen.observe(end);
+    return () => seen.disconnect();
+  }, [hasMore]);
+
   const nameOf = (id: string) => cameras.find((c) => c.id === id)?.name ?? id;
   return (
-    <Card title="Queue" sub={`${queue.length} ${queue.length === 1 ? 'event' : 'events'}${queue.length > shown ? `, first ${shown} shown` : ''}`}>
+    <Card title="Queue" sub={`${queue.length} ${queue.length === 1 ? 'event' : 'events'}, most urgent first`} className={className}>
       {queue.length ? (
-        <ul className="flex flex-col">
-          {queue.slice(0, shown).map((e) => {
+        // Padding keeps the rows' focus rings inside the scroll area.
+        <ul ref={list} className="-mx-1.5 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-1.5 pb-1" aria-label="Events, most urgent first">
+          {shown.map((e) => {
             const sev = SEVERITY[severityOf(e.type)];
             const timer = timeLeft(dueAt(e, videoOf(e.videoId)), now);
             return (
@@ -46,6 +68,13 @@ export function QueueCard({ queue, selectedId, onPick, now, videoOf, contextOf }
               </li>
             );
           })}
+          {hasMore ? (
+            <li className="pt-3">
+              <button ref={more} type="button" className={cx(btn('light', 'sm'), 'w-full')} onClick={() => setCount((n) => n + PAGE)}>
+                Show {Math.min(PAGE, rest)} more of {rest}
+              </button>
+            </li>
+          ) : null}
         </ul>
       ) : <p className={meta}>No events match these filters.</p>}
     </Card>

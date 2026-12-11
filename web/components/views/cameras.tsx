@@ -87,7 +87,7 @@ export function CamerasView() {
   const firstVisit = live && shown === 'start';
 
   const tools: ReactNode = (
-    <div className="flex flex-col gap-3">
+    <div className="flex min-w-0 max-w-full flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <TabBar tab={tab} setTab={setTab} />
         {firstVisit ? null : <Link href={hrefOf('camera-setup')} className={btn('light')} onClick={() => setSetupFocus(false)}>Camera setup</Link>}

@@ -92,9 +92,16 @@ export function TriageView() {
           options={[[ALL, 'All use cases'], ...types.map((t) => [t, eventDef(t).label] as const)]}
         />
       </div>
-      <div className="grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] items-start gap-4 max-nav:grid-cols-1">
-        <QueueCard queue={queue} selectedId={selected?.id ?? null} onPick={setPicked} now={now} videoOf={videoOf} contextOf={contextOf} />
-        {selected ? <EventPanel key={selected.id} event={selected} now={now} videoOf={videoOf} context={contextOf(selected)} messages={alerts.list?.messages[selected.id] ?? []} /> : null}
+      {/* The queue fills the height of the row and scrolls inside it, so it lines up with the event beside it however long
+          the queue is; the row is at least 620px tall, so a short event does not squeeze the queue. */}
+      <div className="grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] gap-4 max-nav:grid-cols-1">
+        <div className="relative min-h-[620px] max-nav:min-h-0">
+          <QueueCard
+            key={`${status}-${severity}-${cameraId}-${type}`} className="absolute inset-0 max-nav:static max-nav:max-h-[70vh]"
+            queue={queue} selectedId={selected?.id ?? null} onPick={setPicked} now={now} videoOf={videoOf} contextOf={contextOf}
+          />
+        </div>
+        {selected ? <div className="self-start"><EventPanel key={selected.id} event={selected} now={now} videoOf={videoOf} context={contextOf(selected)} messages={alerts.list?.messages[selected.id] ?? []} /></div> : null}
       </div>
       <div className="mt-4"><TrainingExportCard /></div>
     </>

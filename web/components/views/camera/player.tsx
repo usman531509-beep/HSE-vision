@@ -10,6 +10,7 @@ import { describeBoxes } from '@/lib/camera/status';
 import { progressText } from '@/lib/camera/analysis-progress';
 import type { Video } from '@/lib/camera/types';
 import { useCamera } from '../../camera/state';
+import { Select } from '../../select';
 import { btn, Card, Cells, Chip, chipBtn, cx, FILL, Icon, meta, segBtn, segWrap, tile } from '../../ui';
 import { Boxes, FrameLayer, ZoneShape } from './overlay';
 import { UploadButton } from './upload-button';
@@ -20,6 +21,8 @@ const SKIP_S = 5;
 const LAYERS = [['boxes', 'Boxes'], ['zones', 'Areas'], ['ids', 'Labels']] as const;
 type Layer = (typeof LAYERS)[number][0];
 
+/** More videos than this are picked from a list: a live camera keeps a clip for every event, and tabs would run off the card. */
+const MAX_VIDEO_TABS = 4;
 const sampleTag = 'inline-flex h-6 items-center rounded-[5px] bg-lime px-2.5 text-[10.5px] font-semibold tracking-wide text-lime-ink';
 
 /** The dark 16:9 stage every state draws into. */
@@ -48,8 +51,13 @@ export function PlayerCard() {
         </div>
       }
     >
-      {camVideos.length > 1 ? (
-        <div className={cx(segWrap, 'self-start overflow-x-auto')} role="group" aria-label="Video">
+      {camVideos.length > MAX_VIDEO_TABS ? (
+        <Select
+          label="Video" layout="inline" size="sm" className="self-start max-w-full" value={video?.id ?? ''} onChange={selectVideo}
+          options={camVideos.map((v) => [v.id, `${v.fileName} · ${v.recordedAt}`] as const)}
+        />
+      ) : camVideos.length > 1 ? (
+        <div className={cx(segWrap, 'max-w-full self-start overflow-x-auto')} role="group" aria-label="Video">
           {camVideos.map((v) => (
             <button key={v.id} type="button" className={segBtn} aria-pressed={v.id === video?.id} onClick={() => selectVideo(v.id)}>{v.fileName}</button>
           ))}
