@@ -114,6 +114,9 @@ interface VideoFields {
   status: Processing;
   /** Pipeline steps finished so far, while processing. */
   progress?: number;
+  /** How far into its current step (0–100) the vision service is, while processing. Read live from the service by the
+      status route, never stored. */
+  stepPercent?: number;
   /** Why processing failed, shown to the user. */
   error?: string;
   /** Present once analysis has run and found people. */

@@ -4,7 +4,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { NOTIFICATIONS_API, type NotificationSummary } from '@/lib/notifications';
 
-const POLL_MS = 30_000;
+// Alarms pop up from this answer, so it is asked often: a live alert reaches the screen within this long of being sent.
+const POLL_MS = 10_000;
 
 export interface NotificationsState {
   /** Null until the first answer arrives. */

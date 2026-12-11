@@ -3,6 +3,7 @@
    when the response time runs out, the plant manager at twice it. Any decision in Triage stops it. Pure, shared by
    the server (which sends) and the Triage page (which shows it). */
 import { ROLES, type Channel, type MessageStatus } from '../escalation';
+import { RULE_MODE } from './rule-modes';
 import { isOpen, raisedAt, needsResponse, SEVERITY, severityOf } from './triage';
 import type { CameraEvent, Video } from './types';
 
@@ -49,7 +50,7 @@ export function nextStep(e: CameraEvent, video: Video | undefined, now: number):
 /** Why an event has no messages, in plain words, so a quiet "Alarm" row never looks like a fault. Undefined when it
     should have some (or will within one check). */
 export function silentReason(e: CameraEvent, video: Video | undefined, now: number): string | undefined {
-  if (e.shadow) return 'None. This rule is on trial, so it records alerts but never messages anyone.';
+  if (e.shadow) return `None. This rule is set to ${RULE_MODE.shadow.label} in Camera setup, so it records alerts but never messages anyone.`;
   if (!isLiveClip(e.videoId)) return 'None. Messages are for live cameras; this came from a recorded video.';
   if (!isOpen(e)) return 'None. It was decided before anyone needed telling.';
   if (!inWindow(e, video, now)) return 'None. Only alerts from the last day are messaged, and this one is older.';

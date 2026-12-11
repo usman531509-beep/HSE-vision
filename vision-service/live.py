@@ -51,6 +51,9 @@ URL_PATTERN = re.compile(r"^rtsp://\S+$")
 BAD_ADDRESS = "Use an rtsp:// address: a DVR/NVR channel, or OBS through MediaMTX."
 CONNECT_FAILED = ("Could not connect to the camera. Check the address, the user name and password in it, "
                   "and that the camera is on the same network as the analysis service.")
+# The same failure on a camera that has already given a picture: its settings are right, so do not send people to them.
+PICTURE_LOST = ("The camera was working, then stopped sending pictures. If it does not come back soon, check that it "
+                "has power and is connected to the network.")
 
 
 class StreamError(Exception):
@@ -345,6 +348,7 @@ class Stream:
         self._segment_lock = threading.Lock()   # the pack thread adds events to the clip the analysis thread may be closing
         self._link: areas.Linker | None = None    # set while live when the camera has an area and the Re-ID model loaded
         self._tid_base = 0
+        self._worked = False   # had a picture at least once, so a failed reconnect is a lost picture, not wrong settings
         self.outage = outages.Tracker(cfg.camera_id)
         self.status.outages_last_day = outages.count_last_day(cfg.camera_id)
         self._thread = threading.Thread(target=self._run, daemon=True, name=f"live-{cfg.camera_id}")
@@ -361,7 +365,8 @@ class Stream:
             try:
                 self._session()
             except StreamError as err:
-                self.status.state, self.status.error = "error", str(err)
+                said = str(err)
+                self.status.state, self.status.error = "error", PICTURE_LOST if self._worked and said == CONNECT_FAILED else said
                 log.warning("stream %s: %s", self.cfg.camera_id, err)
             except Exception:
                 log.exception("stream %s crashed", self.cfg.camera_id)
@@ -467,6 +472,7 @@ class Stream:
                 segment.add(frame, boxes, objects)
                 self._boxes, self._objects = boxes, objects
                 self.status.state, self.status.people, self.status.objects = "live", len(boxes), _count(objects)
+                self._worked = True
                 self._update_gear(segment, boxes)
                 if self._link and tick - offered >= areas.OFFER_EVERY_S:
                     self._offer(frame, boxes)

@@ -55,11 +55,10 @@ function LiveStats() {
   );
 }
 
-/* What the Live tab shows. It opens on the first-visit view so the whole flow can be shown from the start; the switch
-   moves to the sample wall (example footage) or the cameras really connected. */
+/* What the Live tab shows. It opens on the cameras really connected once there is one, else on the first-visit view;
+   the switch moves between those and the sample wall (example footage). */
 const VIEWS = [['start', 'First visit'], ['sample', 'Sample cameras'], ['yours', 'Your cameras']] as const;
 type LiveView = (typeof VIEWS)[number][0];
-const DEFAULT_VIEW: LiveView = 'start';
 
 function ViewSwitch({ view, setView, hasLive }: { view: LiveView; setView: (v: LiveView) => void; hasLive: boolean }) {
   return (
@@ -76,13 +75,15 @@ function ViewSwitch({ view, setView, hasLive }: { view: LiveView; setView: (v: L
 
 export function CamerasView() {
   const [tab, setTab] = useState<Tab>('live');
-  const [view, setView] = useState<LiveView>(DEFAULT_VIEW);
+  // Null until someone picks a view, so the page follows whether a camera is connected (cameras load after first paint).
+  const [view, setView] = useState<LiveView | null>(null);
   const { selectCamera, cameras, setSetupFocus } = useCamera();
   const hasLive = cameras.some((c) => c.streamUrl);
   const openRecorded = (cameraId: string) => { selectCamera(cameraId); setTab('recorded'); };
   const live = tab === 'live';
   // "Your cameras" needs a connected camera; without one it falls back to the first visit.
-  const shown: LiveView = view === 'yours' && !hasLive ? 'start' : view;
+  const chosen = view ?? (hasLive ? 'yours' : 'start');
+  const shown: LiveView = chosen === 'yours' && !hasLive ? 'start' : chosen;
   const firstVisit = live && shown === 'start';
 
   const tools: ReactNode = (

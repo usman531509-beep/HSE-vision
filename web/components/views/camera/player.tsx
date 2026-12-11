@@ -5,20 +5,22 @@ import { hrefOf } from '@/lib/pages';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { eventDef, PROCESSING } from '@/lib/camera/labels';
 import { boxesAt, fmtTime } from '@/lib/camera/geometry';
-import { PIPELINE } from '@/lib/camera/constants';
+import { isSampleClip, PIPELINE } from '@/lib/camera/constants';
 import { describeBoxes } from '@/lib/camera/status';
+import { progressText } from '@/lib/camera/analysis-progress';
 import type { Video } from '@/lib/camera/types';
 import { useCamera } from '../../camera/state';
 import { btn, Card, Cells, Chip, chipBtn, cx, FILL, Icon, meta, segBtn, segWrap, tile } from '../../ui';
 import { Boxes, FrameLayer, ZoneShape } from './overlay';
 import { UploadButton } from './upload-button';
+import { useTimeLeft } from './use-time-left';
 import { useVideoTime } from './use-video-time';
 
 const SKIP_S = 5;
 const LAYERS = [['boxes', 'Boxes'], ['zones', 'Areas'], ['ids', 'Labels']] as const;
 type Layer = (typeof LAYERS)[number][0];
 
-export const demoTag = 'inline-flex h-6 items-center rounded-[5px] bg-lime px-2.5 text-[10.5px] font-semibold tracking-wide text-lime-ink';
+const sampleTag = 'inline-flex h-6 items-center rounded-[5px] bg-lime px-2.5 text-[10.5px] font-semibold tracking-wide text-lime-ink';
 
 /** The dark 16:9 stage every state draws into. */
 function Stage({ children, label }: { children: ReactNode; label?: string }) {
@@ -40,7 +42,7 @@ export function PlayerCard() {
       sub={video ? `${camera.area} · ${video.fileName} · ${video.recordedAt}` : camera.area || 'No area set'}
       extra={
         <div className="flex flex-wrap items-center gap-2">
-          <span className={demoTag}>DEMO DATA</span>
+          {video && isSampleClip(video.src) ? <span className={sampleTag}>SAMPLE VIDEO</span> : null}
           <Link href={hrefOf('camera-setup')} className={btn('light', 'sm')} data-tour="cam-setup-link" onClick={() => setSetupFocus(false)}>Camera setup</Link>
           <UploadButton cameraId={camera.id} size="sm" />
         </div>
@@ -74,6 +76,7 @@ function NoVideo({ cameraId }: { cameraId: string }) {
 
 function NotReady({ video }: { video: Video }) {
   const done = video.progress ?? 0;
+  const left = useTimeLeft(video);
   if (video.status === 'failed') {
     return (
       <Stage>
@@ -92,8 +95,9 @@ function NotReady({ video }: { video: Video }) {
       <StageMessage>
         <span className="flex w-full max-w-[360px] flex-col items-center gap-3" role="status">
           <Chip tone="watch">{PROCESSING[video.status].label}</Chip>
-          <span>{video.status === 'uploaded' ? 'Uploading the file…' : `Step ${Math.min(done + 1, PIPELINE.length)} of ${PIPELINE.length} · ${PIPELINE[Math.min(done, PIPELINE.length - 1)]}`}</span>
+          <span>{progressText(video, left)}</span>
           <Cells n={done} total={PIPELINE.length} tone="watch" className="w-full" />
+          <span className="text-[12px] text-cam-ink/65">Step {Math.min(done + 1, PIPELINE.length)} of {PIPELINE.length}. You can leave this page: checking carries on, and anything found appears in Triage.</span>
         </span>
       </StageMessage>
     </Stage>

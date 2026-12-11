@@ -66,7 +66,7 @@ describe('camera alert ladder', () => {
 
 describe('why an event has no alarm messages', () => {
   it('says why in plain words, and nothing when messages are due', () => {
-    expect(silentReason(ev({ shadow: true }), live, at(1))).toMatch(/on trial/);
+    expect(silentReason(ev({ shadow: true }), live, at(1))).toMatch(/set to Shadow/);
     expect(silentReason(ev({ videoId: upload.id }), upload, at(1))).toMatch(/recorded video/);
     expect(silentReason(ev({ review: 'confirmed' }), live, at(1))).toMatch(/decided/);
     expect(silentReason(ev(), live, at(0) + ALERT_MAX_AGE_MS + 60_000)).toMatch(/last day/);

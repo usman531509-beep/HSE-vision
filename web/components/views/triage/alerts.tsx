@@ -3,12 +3,11 @@
 /* Camera alert messages on the Triage page: who has been told about an event and who is next, and where messages
    go. Polling also moves the ladder on, server side, when no new clip arrives. */
 import { useEffect, useState } from 'react';
+import { hourMinute } from '@/lib/time-ago';
 import { ALERTS_API, ALERTS_POLL_MS, nextStep, shortRole, silentReason, type AlertMessage, type AlertsList } from '@/lib/camera/alerts';
 import type { CameraEvent, Video } from '@/lib/camera/types';
 import { useAlarms } from '../../alarms';
 import { KV, meta } from '../../ui';
-
-const clock = (ms: number) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
 /** Messages sent so far; null until the first answer. A failed poll keeps the last answer and says so once. */
 export function useCameraAlerts(): { list: AlertsList | null; failed: boolean } {
@@ -51,7 +50,7 @@ export function AlertsChannelNote({ list, failed }: { list: AlertsList | null; f
 
 function told(m: AlertMessage): string {
   const who = shortRole(m.role);
-  const at = clock(Date.parse(m.sentAt));
+  const at = hourMinute(m.sentAt);
   if (m.status === 'failed') return `${who}: message failed at ${at}`;
   if (m.status === 'logged') return `${who} not told at ${at} (chat not set up)`;
   return `${who} ${at}`;
@@ -63,7 +62,7 @@ export function AlertLine({ event, video, now, messages }: { event: CameraEvent;
   const next = nextStep(event, video, now);
   const silent = messages.length ? undefined : silentReason(event, video, now);
   const after = messages.length && event.review !== 'needs_review' ? 'Stopped: a decision was made.'
-    : next ? `Next: ${next.short} at ${clock(next.at)} if nobody decides.`
+    : next ? `Next: ${next.short} at ${hourMinute(next.at)} if nobody decides.`
     : messages.length ? (messages.some((m) => m.status === 'sent') ? 'Everyone on the list has been told.' : 'Nobody was reached: add a chat link to send these.') : undefined;
   return (
     <KV

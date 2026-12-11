@@ -14,3 +14,6 @@ export function timeAgo(iso: string, now: number): string {
   const d = Math.floor(ms / DAY);
   return `${d} day${d === 1 ? '' : 's'} ago`;
 }
+
+/** A time of day as "17:52", for things that happened today. */
+export const hourMinute = (at: string | number): string => new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
