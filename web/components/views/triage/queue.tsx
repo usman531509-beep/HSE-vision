@@ -41,7 +41,7 @@ export function QueueCard({ queue, selectedId, onPick, now, videoOf, contextOf, 
     <Card title="Queue" sub={`${queue.length} ${queue.length === 1 ? 'event' : 'events'}, most urgent first`} className={className}>
       {queue.length ? (
         // Padding keeps the rows' focus rings inside the scroll area.
-        <ul ref={list} className="-mx-1.5 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-1.5 pb-1" aria-label="Events, most urgent first">
+        <ul ref={list} className="-mx-1.5 flex min-h-0 flex-1 flex-col overflow-y-auto px-1.5 pb-1" aria-label="Events, most urgent first">
           {shown.map((e) => {
             const sev = SEVERITY[severityOf(e.type)];
             const timer = timeLeft(dueAt(e, videoOf(e.videoId)), now);
