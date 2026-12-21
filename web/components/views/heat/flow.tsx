@@ -2,9 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Advice } from '@/lib/heat/advice';
-import { areas, DAY_NAMES, wbgtSensors } from '@/lib/heat/data';
+import { stillAcclimatising } from '@/lib/heat/acclimatisation';
+import { areas, DAY_NAMES, heatWorkers, wbgtSensors } from '@/lib/heat/data';
 import { frameAt, type DayFrame } from '@/lib/heat/day-frames';
-import { heatPart, type Cell } from '@/lib/heat/engine';
+import { areaNow, heatPart, type Cell } from '@/lib/heat/engine';
+import { crewMinutes } from '@/lib/heat/exposure';
 import { fmtHour, fmtWbgt, forecastWbgt, peakHour, workRest } from '@/lib/heat/wbgt';
 import type { SensorFeed } from '../../heat/use-sensor-feed';
 import { Card, Dot, Legend, lvl, meta, Sq } from '../../ui';
@@ -16,7 +18,11 @@ import { SceneLoader } from './scene-loader';
 import { useSite } from './site/context';
 
 const FEED = { live: ['low', 'Streaming'], connecting: ['watch', 'Connecting'], lost: ['act', 'Feed lost'] } as const;
-const LAYOUT = { zones: areas.map((a) => a.zone), sensors: wbgtSensors.map((s) => ({ id: s.id, area: s.area })) };
+const LAYOUT = {
+  zones: areas.map((a) => a.zone),
+  sensors: wbgtSensors.map((s) => ({ id: s.id, area: s.area })),
+  newIn: [...new Set(stillAcclimatising(heatWorkers).map((w) => w.area))],
+};
 const TOMORROW = 1;
 const HINT_MS = 1600;
 /** Loading steps before the scene reports its own count: the three.js code, then its four assets. */
@@ -25,7 +31,7 @@ const LOAD_STEPS = 5;
 /** A replayed moment as the scene draws it: area colours from the score, sun warmth from the sun WBGT. */
 function toPlay(f: DayFrame): ScenePlay {
   return {
-    areas: f.areas.map((a) => ({ zone: a.zone, score: a.score, tone: lvl(a.score), heat: a.score / 100, alarm: a.alarm })),
+    areas: f.areas.map((a) => ({ zone: a.zone, score: a.score, tone: lvl(a.score), heat: a.score / 100, alarm: a.alarm, ...crewMinutes(a.wbgt) })),
     sun: f.sun,
     sunHeat: heatPart(f.sunWbgt) / 100,
   };
@@ -59,7 +65,8 @@ export function DataFlow({ feed, grid, advice }: { feed: SensorFeed; grid: Cell[
       areas: grid.map((row) => {
         const ahead = row.filter((c) => c.time !== 'past');
         const score = Math.max(...(ahead.length ? ahead : row).map((c) => c.score));
-        return { zone: row[0].area.zone, score, tone: lvl(score), heat: score / 100 };
+        // Crews follow the band of the heat right now (hottest sensor, else this hour's forecast), not the day's worst.
+        return { zone: row[0].area.zone, score, tone: lvl(score), heat: score / 100, ...crewMinutes(areaNow(row[0].area, feed.latest, site)) };
       }),
       sensors,
       tick: feed.at,

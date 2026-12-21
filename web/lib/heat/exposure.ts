@@ -3,7 +3,7 @@
    case is turned into an equivalent WBGT for that reference person, so one band table serves every job:
    equivalent = WBGT + clothing adjustment + (reference limit - this person's limit). */
 import type { Clothing, Workload } from './data';
-import { roundWbgt } from './wbgt';
+import { roundWbgt, workRest } from './wbgt';
 
 /** Metabolic rate for a standard 1.8 m² worker, W (ISO 7243:2017 Table A.1, classes 1 to 3). */
 export const METABOLIC_W: Record<Workload, number> = { Light: 180, Moderate: 300, Heavy: 415 };
@@ -44,6 +44,11 @@ export function equivalentLoad(wbgt: number, { workload, clothing = 'Work clothe
     .filter((p) => p.delta !== 0)
     .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
   return { wbgt: wbgt + work + acclim + CLOTHING_ADJUST[clothing], parts };
+}
+
+/** Minutes of work per hour at a reading for routine (moderate) work: for the crew, and for someone new to the heat. */
+export function crewMinutes(wbgt: number): { work: number; workNew: number } {
+  return { work: workRest(wbgt).work, workNew: workRest(equivalentLoad(wbgt, { workload: 'Moderate', acclimatised: false }).wbgt).work };
 }
 
 export const fmtDelta = (d: number): string => `${d > 0 ? '+' : '-'}${Math.abs(d).toFixed(1)}°`;

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import type { Tone } from '@/lib/data';
+import { crewFor } from '@/lib/heat/crew-plan';
 import { buildApron } from './apron';
 import { disposeTree, loadEnvironment, loadModels, type Models } from './assets';
 import { Engine } from './engine';
@@ -13,11 +14,14 @@ import { buildMeter, METER_TOP, type Meter } from './meter';
 import { buildNodes } from './nodes';
 import { Packets } from './packets';
 import { createPost } from './post';
+import { buildShelter, furnishRest, REST_LABEL_AT } from './rest-area';
 import { buildSite, CELL, cellCentre, FLOOR } from './site';
 import { buildSky, SUN_AT } from './sky';
 import { createView } from './view';
+import { createCrew } from './workers';
 
-export interface SceneArea { zone: string; score: number; tone: Tone; heat: number }
+/** `work` / `workNew`: minutes of work per hour the area's band allows, for the crew and for anyone still acclimatising. */
+export interface SceneArea { zone: string; score: number; tone: Tone; heat: number; work: number; workNew: number }
 export interface SceneSensor { id: string; area: string; value?: number; tone: Tone; heat: number }
 export interface SceneState { areas: SceneArea[]; sensors: SceneSensor[]; tick: string; forecast: string; forecastHeat: number; jobs: number; alarm: boolean }
 /** One moment of the day replay: hourly area scores from the forecast and the real sun. */
@@ -32,7 +36,8 @@ export interface HeatScene {
 export interface SceneEvents { onReady: () => void; onWheelHint: () => void; onProgress?: (done: number, total: number) => void }
 // Kept here, not exported: flow.tsx loads this module lazily, so a value import would pull three.js into the page bundle.
 const SCENE_STEPS = 4;
-export interface SceneLayout { zones: string[]; sensors: { id: string; area: string }[] }
+/** `newIn`: areas where someone is still acclimatising, so one of that area's crew is drawn as new. */
+export interface SceneLayout { zones: string[]; sensors: { id: string; area: string }[]; newIn: string[] }
 
 const CORE = new THREE.Vector3(0, 4.7, 0);
 const TARGET = new THREE.Vector3(0, 1.6, 0);
@@ -84,8 +89,22 @@ export function createHeatScene(host: HTMLElement, layout: SceneLayout, events: 
   scene.add(engine.group);
   const nodes = buildNodes(scene, FORECAST_AT);
   const packets = new Packets(scene);
-  const owned: { dispose: () => void }[] = [field, engine, nodes, packets, sky, apron];
+  const owned: { dispose: () => void }[] = [field, engine, nodes, packets, sky, apron, ...buildShelter(scene)];
   renderer.shadowMap.needsUpdate = true;
+
+  // Crews walk to the shade by their area's work-rest band. They load after the site, so they never hold up the card.
+  const restLabel = label('Rest area', 'shade · water');
+  restLabel.obj.position.set(...REST_LABEL_AT);
+  scene.add(restLabel.obj);
+  const crewWork = (areas: SceneArea[]): Record<string, { all: number; newcomer: number }> =>
+    Object.fromEntries(areas.map((a) => [a.zone, { all: a.work, newcomer: a.workNew }]));
+  const crew = createCrew(scene, crewFor(layout.zones, (z) => { const c = cellCentre(Math.max(0, layout.zones.indexOf(z))); return [c.x, c.y]; }, layout.newIn), () => {
+    const areasNow = replayAreas ?? last?.areas;
+    if (areasNow) crew.setWork(crewWork(areasNow));
+    if (still) { crew.settle(0); render(); }
+  });
+  owned.push(crew);
+  let replayAreas: SceneArea[] | null = null;
 
   const perArea = new Map<string, number>();
   const meters: (Meter & { top: THREE.Vector3 })[] = layout.sensors.map((s) => {
@@ -122,6 +141,7 @@ export function createHeatScene(host: HTMLElement, layout: SceneLayout, events: 
   function mountSite(models: Models): void {
     const next = new THREE.Group();
     const nextOwned = buildSite(next, models, layout.zones);
+    furnishRest(next, models);
     scene.remove(site);
     disposeTree(site);
     siteOwned.forEach((o) => o.dispose());
@@ -203,6 +223,10 @@ export function createHeatScene(host: HTMLElement, layout: SceneLayout, events: 
   }
 
   function play(p: ScenePlay | null): void {
+    replayAreas = p?.areas ?? null;
+    const areasNow = replayAreas ?? last?.areas;
+    if (areasNow) crew.setWork(crewWork(areasNow));
+    if (still) crew.settle(0);
     if (!p) {
       replay = null;
       sky.setSun(null);
@@ -225,6 +249,7 @@ export function createHeatScene(host: HTMLElement, layout: SceneLayout, events: 
   function update(s: SceneState): void {
     const fresh = last !== null && s.tick !== last.tick;
     s.sensors.forEach((sn, i) => meters[i]?.setTone(sn.tone));
+    if (!replayAreas) { crew.setWork(crewWork(s.areas)); if (still) crew.settle(0); }
     nodes.forecast.label.set('Forecast', s.forecast);
     if (!replay) sky.setHeat(s.forecastHeat);
     for (const o of nodes.outputs) {
@@ -248,7 +273,7 @@ export function createHeatScene(host: HTMLElement, layout: SceneLayout, events: 
     if (still) render();
   }
 
-  let visible = true, raf = 0, ambient = 0, flip = false, since = 0;
+  let visible = true, raf = 0, ambient = 0, flip = false, since = 0, shownResting = -1;
   const clock = new THREE.Clock();
   const frameTime = 1 / PERF.fps;
   const io = new IntersectionObserver(([e]) => { visible = e.isIntersecting; });
@@ -279,6 +304,9 @@ export function createHeatScene(host: HTMLElement, layout: SceneLayout, events: 
       packets.send(flip ? nodes.forecast.at : nodes.registers.at, CORE, flip ? 'watch' : 'teal', { seconds: 1.5 });
     }
     packets.step(dt);
+    crew.tick(dt, t);
+    const resting = crew.resting();
+    if (resting !== shownResting) { shownResting = resting; restLabel.set('Rest area', resting ? `${resting} resting` : 'shade · water'); }
     render();
   }
 

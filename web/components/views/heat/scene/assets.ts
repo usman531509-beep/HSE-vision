@@ -7,6 +7,8 @@ import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 export const MODELS = [
   'exterior_aircon_unit', 'propane_tank', 'portable_generator', 'old_drill_press',
   'Barrel_01', 'plastic_crate_03', 'steel_frame_shelves_01', 'concrete_road_barrier', 'hand_truck',
+  // Rest area (rest-area.ts).
+  'plastic_monobloc_chair_01', 'small_wooden_table_01',
 ] as const;
 export type ModelName = (typeof MODELS)[number];
 export type Models = Map<ModelName, THREE.Object3D>;
